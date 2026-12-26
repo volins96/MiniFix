@@ -1045,7 +1045,7 @@ float App::settingsPage(float x, float y, float w) {
             else say(t(Str::bootBad));
         }
         cy += 56;
-        for (Str s : {Str::trayD, Str::updD}) {
+        for (Str s : {Str::trayD, Str::updD, Str::backupD}) {
             line(p, cy);
             cy += 17 + ui_.label(t(s), p.cx, cy + 17, p.cw, ui_.theme.ink) + 16;
         }
