@@ -12,7 +12,7 @@ EXSTYLE WS_EX_APPWINDOW
 CAPTION "MiniFix arka plan denemesi"
 FONT 9, "Segoe UI", 400, 0, 0
 BEGIN
-    LTEXT "Dikkat: Roblox ve bazı oyunlar otomatik tıklama yüzünden hesabına ceza verebilir. Önemsemediğin bir hesapla dene. Bu program kendini oyundan gizlemez ve hiçbir korumayı aşmaz.", IDC_STATIC, 10, 8, 270, 28
+    LTEXT "Dikkat: Roblox ve bazı oyunlar otomatik tıklama yüzünden hesabına ceza verebilir. Denersen riski sen alırsın. Bu program kendini oyundan gizlemez ve hiçbir korumayı aşmaz.", IDC_STATIC, 10, 8, 270, 28
     LTEXT "", IDC_STATIC, 10, 40, 270, 1, SS_ETCHEDHORZ
 
     LTEXT "1. Arka planda tıklanacak oyunu seç (küçültülmüş olmasın):", IDC_STATIC, 10, 48, 270, 10
