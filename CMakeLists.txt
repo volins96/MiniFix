@@ -37,8 +37,8 @@ if(WIN32)
   add_library(minifix_engine STATIC
     src/engine.cpp
     src/platform/devices.cpp src/platform/input_listener.cpp src/platform/keys.cpp src/platform/output.cpp
-    src/platform/sound.cpp src/platform/system.cpp src/platform/win.cpp src/platform/windows_list.cpp
-    src/tools/anti_afk.cpp src/tools/keyboard_macro.cpp src/tools/mouse_macro.cpp src/tools/runner.cpp)
+    src/platform/sound.cpp src/platform/system.cpp src/platform/win.cpp src/platform/window_input.cpp src/platform/windows_list.cpp
+    src/tools/anti_afk.cpp src/tools/background_macro.cpp src/tools/keyboard_macro.cpp src/tools/mouse_macro.cpp src/tools/runner.cpp)
   target_link_libraries(minifix_engine PUBLIC minifix_core
     user32 gdi32 advapi32 shell32 ole32 dwmapi winhttp cfgmgr32 hid winmm mfuuid)
 

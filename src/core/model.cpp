@@ -54,6 +54,12 @@ double AfkConfig::loopSeconds() const {
     return sum;
 }
 
+const Step* BackgroundConfig::firstAction() const {
+    for (const Step& s : steps)
+        if (s.type != StepType::Wait) return &s;
+    return nullptr;
+}
+
 Profile emptyProfile(std::string name) {
     Profile p;
     p.name = std::move(name);
@@ -114,6 +120,30 @@ static Json macroJson(const Macro& m) {
     return j;
 }
 
+static Json loopJson(const AfkConfig& c) {
+    Json a = Json::object();
+    a.set("hotkey", keyJson(c.hotkey));
+    a.set("gap", c.gap);
+    a.set("loop", static_cast<int>(c.loop));
+    a.set("count", c.count);
+    a.set("minutes", c.minutes);
+    Json steps = Json::array();
+    for (const Step& s : c.steps) {
+        Json x = Json::object();
+        x.set("type", static_cast<int>(s.type));
+        x.set("key", keyJson(s.key));
+        x.set("direction", static_cast<int>(s.dir));
+        x.set("seconds", s.seconds);
+        if (s.x >= 0) {
+            x.set("x", s.x);
+            x.set("y", s.y);
+        }
+        steps.push(x);
+    }
+    a.set("steps", steps);
+    return a;
+}
+
 static Json profileJson(const Profile& p) {
     Json j = Json::object();
     j.set("name", p.name);
@@ -139,23 +169,12 @@ static Json profileJson(const Profile& p) {
     k.set("macros", list);
     j.set("keyboard", k);
 
-    Json a = Json::object();
-    a.set("hotkey", keyJson(p.afk.hotkey));
-    a.set("gap", p.afk.gap);
-    a.set("loop", static_cast<int>(p.afk.loop));
-    a.set("count", p.afk.count);
-    a.set("minutes", p.afk.minutes);
-    Json steps = Json::array();
-    for (const Step& s : p.afk.steps) {
-        Json x = Json::object();
-        x.set("type", static_cast<int>(s.type));
-        x.set("key", keyJson(s.key));
-        x.set("direction", static_cast<int>(s.dir));
-        x.set("seconds", s.seconds);
-        steps.push(x);
-    }
-    a.set("steps", steps);
-    j.set("afk", a);
+    j.set("afk", loopJson(p.afk));
+    Json b = loopJson(p.background);
+    b.set("exe", p.background.exe);
+    b.set("title", p.background.title);
+    b.set("tried", static_cast<int>(p.background.tried));
+    j.set("background", b);
 
     Json l = Json::object();
     l.set("on", p.lock.on);
@@ -193,6 +212,8 @@ std::string profileToText(const Profile& p) {
     // The window title can hold private text such as a chat or file name.
     Profile shared = p;
     shared.lock.title.clear();
+    shared.background.title.clear();
+    shared.background.tried = BackgroundConfig::Untried;
     Json j = Json::object();
     j.set("minifix", "profile");
     j.set("version", 1);
@@ -270,6 +291,29 @@ static Macro readMacro(const Json& j) {
     return m;
 }
 
+static void readLoop(const Json& a, AfkConfig& c, bool background) {
+    c.hotkey = hotkey(a["hotkey"]);
+    c.gap = num(a["gap"], c.gap, 0, 3600);
+    c.loop = choice(a["loop"], c.loop, LoopMode::Unlimited);
+    c.count = integer(a["count"], 20, 1, 99999);
+    c.minutes = integer(a["minutes"], 30, 1, 99999);
+    for (const Json& x : a["steps"].items()) {
+        Step s;
+        s.type = choice(x["type"], StepType::Wait, StepType::Wait);
+        s.key = key(x["key"]);
+        s.dir = choice(x["direction"], Direction::Right, Direction::Down);
+        s.seconds = num(x["seconds"], 1, 0.1, 3600);
+        if (background && s.type == StepType::Click) {
+            s.x = num(x["x"], -1, -1, 1);
+            s.y = num(x["y"], -1, -1, 1);
+            if (s.x < 0 || s.y < 0) continue;  // a click without a place
+        }
+        if (background && s.type == StepType::Move) continue;
+        bool ok = s.type == StepType::HoldKey ? s.key.type == Key::Keyboard : s.type != StepType::Click || s.key.type == Key::Mouse;
+        if (ok && c.steps.size() < kMaxSteps) c.steps.push_back(s);
+    }
+}
+
 static Profile readProfile(const Json& j) {
     Profile p;
     p.name = name(j["name"], "Profile");
@@ -297,21 +341,12 @@ static Profile readProfile(const Json& j) {
     p.keyboard.selected = integer(j["keyboard"]["selected"], 0, 0, 1000000);
     p.keyboard.current();
 
-    const Json& a = j["afk"];
-    p.afk.hotkey = hotkey(a["hotkey"]);
-    p.afk.gap = num(a["gap"], 5, 0, 3600);
-    p.afk.loop = choice(a["loop"], LoopMode::Count, LoopMode::Unlimited);
-    p.afk.count = integer(a["count"], 20, 1, 99999);
-    p.afk.minutes = integer(a["minutes"], 30, 1, 99999);
-    for (const Json& x : a["steps"].items()) {
-        Step s;
-        s.type = choice(x["type"], StepType::Wait, StepType::Wait);
-        s.key = key(x["key"]);
-        s.dir = choice(x["direction"], Direction::Right, Direction::Down);
-        s.seconds = num(x["seconds"], 1, 0.1, 3600);
-        bool ok = s.type == StepType::HoldKey ? s.key.type == Key::Keyboard : s.type != StepType::Click || s.key.type == Key::Mouse;
-        if (ok && p.afk.steps.size() < kMaxSteps) p.afk.steps.push_back(s);
-    }
+    readLoop(j["afk"], p.afk, false);
+    const Json& b = j["background"];
+    readLoop(b, p.background, true);
+    p.background.exe = name(b["exe"], "");
+    p.background.title = name(b["title"], "");
+    p.background.tried = choice(b["tried"], BackgroundConfig::Untried, BackgroundConfig::Failed);
 
     const Json& l = j["lock"];
     p.lock.on = l["on"].asBool(false);
@@ -323,7 +358,7 @@ static Profile readProfile(const Json& j) {
 
 static bool usesKey(const Profile& p, Key k) {
     const auto& list = p.keyboard.macros;
-    return p.mouse.hotkey == k || p.afk.hotkey == k || std::any_of(list.begin(), list.end(), [&](const Macro& m) { return m.hotkey == k; });
+    return p.mouse.hotkey == k || p.afk.hotkey == k || p.background.hotkey == k || std::any_of(list.begin(), list.end(), [&](const Macro& m) { return m.hotkey == k; });
 }
 
 bool settingsFromText(const std::string& text, Settings& out) {

@@ -15,6 +15,10 @@ namespace mf {
 
 enum class RunState { Off, Waiting, Running };
 
+// Why the background macro waits or has stopped.
+enum class Hint { None, GameFront, GameMinimized, GameClosed, GameBlocked, TryDone };
+constexpr int kTryCount = 10;  // clicks or keys of one trial
+
 class Runner {
 public:
     explicit Runner(WindowLock lock);
@@ -29,6 +33,7 @@ public:
 
     RunState state() const { return state_; }
     long long count() const { return count_; }       // clicks or loops
+    Hint hint() const { return hint_; }
     double activeSeconds() const { return activeMs_ / 1000.0; }
 
 protected:
@@ -47,9 +52,13 @@ protected:
     // False when the mouse is over a window that must not be clicked.
     bool mouseMayClick();
     void setCount(long long n) { count_ = n; }
+    void setHint(Hint h) { hint_ = h; }
+
+    // May the tool work now? Asked before everything it sends.
+    virtual bool allowed();
+    virtual void releaseAll() { out_.releaseAll(); }
 
 private:
-    bool allowed();
     void threadMain();
     void setState(RunState s);
     void sleep(double ms);
@@ -69,6 +78,7 @@ private:
     double lastTick_ = 0;
     std::atomic<bool> stop_{false};
     std::atomic<RunState> state_{RunState::Off};
+    std::atomic<Hint> hint_{Hint::None};
     std::atomic<long long> count_{0};
     std::atomic<double> activeMs_{0};
 };
@@ -76,5 +86,7 @@ private:
 std::unique_ptr<Runner> makeMouseMacro(const MouseConfig& c, const WindowLock& lock);
 std::unique_ptr<Runner> makeKeyboardMacro(const Macro& m, const WindowLock& lock);
 std::unique_ptr<Runner> makeAntiAfk(const AfkConfig& c, const WindowLock& lock);
+// `trial`: only send the first click or key kTryCount times.
+std::unique_ptr<Runner> makeBackgroundMacro(const BackgroundConfig& c, HWND game, bool trial);
 
 }  // namespace mf

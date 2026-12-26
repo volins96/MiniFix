@@ -8,6 +8,7 @@
 #include "../src/engine.h"
 #include "../src/platform/keys.h"
 #include "../src/platform/output.h"
+#include "../src/platform/windows_list.h"
 #include "check.h"
 
 using namespace mf;
@@ -17,7 +18,8 @@ struct Shared {
     LONG down[4], up[4];           // left, right, middle
     LONG keyDown[256], keyUp[256];  // by scan code
     LONG order[64], orderCount;
-    LONG moves;
+    LONG moves, activations;
+    LPARAM clickedAt;
     LONGLONG clickTime[4096];
     LONG clickTimes;
 };
@@ -34,6 +36,7 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             QueryPerformanceCounter(&t);
             if (s.clickTimes < 4096) s.clickTime[s.clickTimes++] = t.QuadPart;
             ++s.down[0];
+            s.clickedAt = lp;
             return 0;
         }
         case WM_LBUTTONUP: ++s.up[0]; return 0;
@@ -42,6 +45,7 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         case WM_MBUTTONDOWN: ++s.down[2]; return 0;
         case WM_MBUTTONUP: ++s.up[2]; return 0;
         case WM_MOUSEMOVE: ++s.moves; return 0;
+        case WM_ACTIVATE: s.activations += LOWORD(wp) != WA_INACTIVE; break;
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
             if (!(lp >> 30 & 1)) {
@@ -338,6 +342,99 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(panics == 1 && engine.activeCount() == 0);
         CHECK(waitFor([&] { return game.s->keyUp[E] >= 1 && game.s->up[0] >= 1; }, 300));
         CHECK(!isKeyDown(keyboardKey(E)) && !isKeyDown(mouseKey(MouseLeft)));
+
+        std::printf("background macro\n");
+        engine.stopAll();
+        p = emptyProfile("Test");
+        panicKey = keyboardKey(F8);
+        device.clear();
+        BackgroundConfig& b = p.background;
+        b.hotkey = keyboardKey(F6);
+        b.steps = {{StepType::Click, mouseKey(MouseLeft), Direction::Right, 0.1, 0.5, 0.25}, {StepType::HoldKey, keyboardKey(W), Direction::Right, 0.1}};
+        b.gap = 0.1;
+        b.loop = LoopMode::Count;
+        b.count = 3;
+        apply();
+        CHECK(!engine.start(Tool::Background));  // no game chosen
+        b.exe = gameExe;
+        p.lock.on = true;  // for the other tools; it has no window, but this tool does not need it
+        apply();
+        // `game` is in the back now, `other` is what the user plays.
+        auto play = [&] { engine.stopAll(); Sleep(50); other.front(); Sleep(100); game.clear(); other.clear(); };
+        play();
+        refused = 0;
+        GetCursorPos(&from);
+        userTap(F6);
+        CHECK(waitFor([&] { return engine.status(Tool::Background).state == RunState::Running; }, 500));
+        CHECK(waitFor([&] { return off(Tool::Background); }, 5000));
+        Sleep(100);
+        GetCursorPos(&to);
+        std::printf("  back: %ld clicks at %d,%d, %ld keys\n", game.s->down[0], LOWORD(game.s->clickedAt), HIWORD(game.s->clickedAt), game.s->keyDown[W]);
+        CHECK(game.s->down[0] == 3 && game.s->up[0] == 3 && game.s->keyDown[W] == 3 && game.s->keyUp[W] == 3);
+        CHECK(game.s->clickedAt == MAKELPARAM(150, 75) && game.s->activations == 0 && refused == 0);
+        CHECK(other.s->down[0] == 0 && other.s->keyDown[W] == 0 && GetForegroundWindow() == other.s->window);
+        CHECK(from.x == to.x && from.y == to.y);
+
+        std::printf("  the user goes to that game and back, minimizes it, plays with another tool\n");
+        b.steps = {{StepType::HoldKey, keyboardKey(W), Direction::Right, 30}};
+        b.loop = LoopMode::Unlimited;
+        p.lock = {};
+        p.mouse.hotkey = keyboardKey(F7);
+        apply();
+        play();
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return game.s->keyDown[W] == 1; }, 1000));
+        userTap(F7);
+        CHECK(waitFor([&] { return other.s->down[0] >= 3; }, 2000) && game.s->down[0] == 0 && engine.activeCount() == 2 && engine.activeInFront() == 1);
+        userTap(F7);
+        game.front();
+        CHECK(waitFor([&] { return engine.status(Tool::Background).hint == Hint::GameFront && game.s->keyUp[W] == 1; }, 500));
+        Sleep(300);
+        CHECK(game.s->keyDown[W] == 1 && engine.status(Tool::Background).state == RunState::Waiting);
+        other.front();
+        CHECK(waitFor([&] { return game.s->keyDown[W] == 2; }, 1000));
+        ShowWindowAsync(game.s->window, SW_SHOWMINNOACTIVE);
+        CHECK(waitFor([&] { return engine.status(Tool::Background).hint == Hint::GameMinimized && game.s->keyUp[W] == 2; }, 1000));
+        ShowWindowAsync(game.s->window, SW_SHOWNOACTIVATE);
+        CHECK(waitFor([&] { return game.s->keyDown[W] == 3; }, 1000));
+        panics = 0;
+        userTap(F8);
+        CHECK(panics == 1 && off(Tool::Background) && waitFor([&] { return game.s->keyUp[W] == 3; }, 300));
+
+        std::printf("  trial\n");
+        b.steps = {{StepType::Wait, {}, Direction::Right, 5}, {StepType::Click, mouseKey(MouseRight), Direction::Right, 0.1, 0.5, 0.5}};
+        apply();
+        play();
+        CHECK(engine.start(Tool::Background, kTryRun));
+        Sleep(2000);
+        CHECK(game.s->down[1] == 0 && engine.status(Tool::Background).count == 0);
+        CHECK(waitFor([&] { return off(Tool::Background); }, 12000));
+        Sleep(50);
+        CHECK(game.s->down[1] == kTryCount && game.s->up[1] == kTryCount && engine.status(Tool::Background).hint == Hint::TryDone);
+
+        std::printf("  two windows of one program, and a game that closes\n");
+        {
+            Target second(self, L"MiniFixTestSecond", 900);
+            CHECK(!engine.start(Tool::Background));  // which one?
+            b.title = "MiniFixTestSecond";
+            apply();
+            CHECK(findGame(b.exe, b.title, nullptr).window == second.s->window);
+            b.title.clear();
+            b.window = reinterpret_cast<UINT_PTR>(second.s->window);
+            b.gap = 0;
+            b.steps.erase(b.steps.begin());
+            apply();
+            play();
+            CHECK(engine.start(Tool::Background));
+            CHECK(waitFor([&] { return second.s->down[1] >= 2; }, 2000) && game.s->down[1] == 0);
+            TerminateProcess(second.p.hProcess, 0);
+            CHECK(waitFor([&] { return off(Tool::Background); }, 1000) && engine.status(Tool::Background).hint == Hint::GameClosed);
+        }
+        refused = 0;
+        b.exe = "not-open.exe";
+        apply();
+        userTap(F6);
+        CHECK(off(Tool::Background) && refused == 100);
     }
     Sleep(100);
     DeleteFileW(otherExe.c_str());

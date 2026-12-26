@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include <algorithm>
-
-#include "runner.h"
+#include "step_loop.h"
 
 namespace mf {
 namespace {
@@ -9,22 +7,13 @@ namespace {
 constexpr double kMoveEveryMs = 10;
 constexpr int kMovePixels = 3;
 
-class AntiAfk final : public Runner {
+class AntiAfk final : public StepLoop {
 public:
-    AntiAfk(const AfkConfig& c, const WindowLock& lock) : Runner(lock), c_(c) {}
+    using StepLoop::StepLoop;
     ~AntiAfk() override { stop(); }
 
 private:
-    double limitSeconds() const { return c_.minutes * 60.0; }
-    bool timeIsUp() const { return c_.loop == LoopMode::Duration && activeSeconds() >= limitSeconds(); }
-
-    // Like wait(), but ends early when the chosen duration is over.
-    void pause(double seconds) {
-        if (c_.loop == LoopMode::Duration) seconds = std::min(seconds, std::max(0.0, limitSeconds() - activeSeconds()));
-        wait(seconds * 1000);
-    }
-
-    void run(const Step& s) {
+    void run(const Step& s) override {
         switch (s.type) {
             case StepType::Click:
                 while (!mouseMayClick() && wait(50)) {}
@@ -48,23 +37,6 @@ private:
             case StepType::Wait: pause(s.seconds); break;
         }
     }
-
-    bool step() override {
-        setCount(loop_ + 1);
-        for (const Step& s : c_.steps) {
-            if (timeIsUp()) return false;
-            run(s);
-            if (interrupted()) return true;
-        }
-        ++loop_;
-        if (timeIsUp() || (c_.loop == LoopMode::Count && loop_ >= c_.count)) return false;
-        pause(c_.gap);
-        // The loop is complete even when the pause after it was interrupted.
-        return !timeIsUp();
-    }
-
-    AfkConfig c_;
-    long long loop_ = 0;
 };
 
 }  // namespace

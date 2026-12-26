@@ -94,6 +94,7 @@ struct Step {
     Key key;  // HoldKey: keyboard key, Click: mouse button
     Direction dir = Direction::Right;
     double seconds = 1;
+    double x = -1, y = -1;  // background clicks: share of the game window
 };
 
 enum class LoopMode { Count, Duration, Unlimited };
@@ -109,6 +110,22 @@ struct AfkConfig {
     double loopSeconds() const;
 };
 
+// Repeats its steps in a window that is not in front.
+struct BackgroundConfig : AfkConfig {
+    enum Tried { Untried, Worked, Disturbed, Failed };
+
+    BackgroundConfig() {
+        gap = 1;
+        loop = LoopMode::Unlimited;
+    }
+    const Step* firstAction() const;  // the first click or key
+
+    std::string exe;
+    std::string title;    // tells several windows of one program apart
+    uint64_t window = 0;  // the chosen window, only until the program closes
+    Tried tried = Untried;  // what the user said after a trial in this game
+};
+
 struct WindowLock {
     bool on = false;
     std::string exe;    // "javaw.exe"
@@ -121,6 +138,7 @@ struct Profile {
     MouseConfig mouse;
     KeyboardConfig keyboard;
     AfkConfig afk;
+    BackgroundConfig background;
     WindowLock lock;
 };
 

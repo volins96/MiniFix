@@ -130,7 +130,7 @@ void Runner::threadMain() {
     bool hasRun = false;
     while (!stop_) {
         if (!allowed()) {
-            out_.releaseAll();
+            releaseAll();
             if (hasRun && lock_.on && !lock_.resume) break;  // left the game: stay off
             setState(RunState::Waiting);
             sleep(kGuardMs * 2);
@@ -141,10 +141,10 @@ void Runner::threadMain() {
         hasRun = true;
         setState(RunState::Running);
         bool more = step();
-        if (broken_) out_.releaseAll();
+        if (broken_) releaseAll();
         else if (!more) break;
     }
-    out_.releaseAll();
+    releaseAll();
     setState(RunState::Off);
 }
 

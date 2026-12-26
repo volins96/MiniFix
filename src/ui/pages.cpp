@@ -63,12 +63,18 @@ std::string App::actionName(Key key) const {
     return keyName(key);
 }
 
+// Where a background click goes, as shares of the game window.
+std::string App::spotText(const Step& s) const { return "X " + num(s.x * 100, 0) + "%, Y " + num(s.y * 100, 0) + "%"; }
+
 std::string App::stepText(const Step& s) const {
     static const Str dirs[] = {Str::mL, Str::mR, Str::mU, Str::mD};
     std::string x;
     switch (s.type) {
         case StepType::HoldKey: x = t(Str::sKey) + ": " + keyName(s.key); break;
-        case StepType::Click: x = t(Str::sClick) + ": " + buttonName(s.key.code); break;
+        case StepType::Click:
+            x = t(Str::sClick) + ": " + buttonName(s.key.code);
+            if (s.x >= 0) x += " (" + spotText(s) + ")";
+            break;
         case StepType::Move: x = t(Str::sMove) + ": " + t(dirs[static_cast<int>(s.dir)]); break;
         case StepType::Wait: x = t(Str::sWait); break;
     }
@@ -77,6 +83,23 @@ std::string App::stepText(const Step& s) const {
 
 std::string App::statusText(Tool tool, const ToolStatus& st) const {
     const WindowLock& lock = s_.profile().lock;
+    if (tool == Tool::Background) {
+        const BackgroundConfig& b = background();
+        if (st.hint == Hint::GameClosed) return t(Str::backClosed);
+        if (st.hint == Hint::GameBlocked) return fill(t(Str::backAdmin), b.exe);
+        if (st.state == RunState::Off) {
+            if (refused_ == static_cast<int>(tool)) {
+                std::string problem = backgroundProblem();
+                if (!problem.empty()) return problem;
+            }
+            bool untried = b.tried == BackgroundConfig::Untried && !tryAsk_ && !b.exe.empty() && b.firstAction();
+            return t(Str::ready) + (untried ? ". " + t(Str::tryFirst) : "");
+        }
+        if (st.hint == Hint::GameMinimized) return t(Str::backMin);
+        if (st.state == RunState::Waiting) return t(Str::backFront);
+        if (st.macroId == kTryRun) return st.count == 0 ? t(Str::tryGo) : t(Str::tryRun) + " " + std::to_string(st.count) + " / " + std::to_string(kTryCount);
+        return t(Str::running) + ", " + t(Str::loopN) + " " + std::to_string(st.count) + ", " + formatClock(st.seconds);
+    }
     if (st.state == RunState::Off) {
         if (refused_ != static_cast<int>(tool) || !lock.on) return t(Str::ready);
         return lock.exe.empty() ? t(Str::refusedNone) : fill(t(Str::refused), lockedGame());
@@ -152,7 +175,7 @@ void App::frame() {
     Rect view{kSide, kHeader, w - kSide, h - kHeader};
     float y = ui_.beginScroll(makeId("main"), view) + 22;
     float x = view.x + 26, cw = view.w - 52;
-    if (engine_ && engine_->activeCount() > 1) {
+    if (engine_ && engine_->activeInFront() > 1) {
         TextStyle st{15, true};
         float th = ui_.textHeight(t(Str::multi), cw - 32, st);
         if (ui_.drawing) {
@@ -166,6 +189,7 @@ void App::frame() {
         case Page::Mouse: y = mousePage(x, y, cw); break;
         case Page::Keyboard: y = keyboardPage(x, y, cw); break;
         case Page::AntiAfk: y = antiAfkPage(x, y, cw); break;
+        case Page::Background: y = backgroundPage(x, y, cw); break;
         case Page::Profiles: y = profilesPage(x, y, cw); break;
         case Page::Settings: y = settingsPage(x, y, cw); break;
         case Page::Devices: y = devicesPage(x, y, cw); break;
@@ -194,7 +218,7 @@ void App::header(float w) {
     if (ui_.drawing) gfx_.text("MiniFix", {83, 0, 90, kHeader - 1}, ui_.theme.ink, {20, true});
 
     float x = 176;
-    bool toolPage = page_ == Page::Mouse || page_ == Page::Keyboard || page_ == Page::AntiAfk;
+    bool toolPage = page_ == Page::Mouse || page_ == Page::Keyboard || page_ == Page::AntiAfk || page_ == Page::Background;
     auto tab = [&](const char* id, Str s, bool on, Page target) {
         float tw = ui_.widthOf(t(s)) + 28;
         Rect r{x, 0, tw, kHeader};
@@ -298,28 +322,28 @@ void App::sidebar(float h) {
         gfx_.fill({kSide - 1, kHeader, 1, h - kHeader}, ui_.theme.line);
     }
     static const struct { Tool tool; Str name; Page page; } cards[] = {
-        {Tool::Mouse, Str::mouse, Page::Mouse}, {Tool::Keyboard, Str::kb, Page::Keyboard}, {Tool::AntiAfk, Str::afk, Page::AntiAfk}};
-    float y = kHeader + 16;
+        {Tool::Mouse, Str::mouse, Page::Mouse}, {Tool::Keyboard, Str::kb, Page::Keyboard}, {Tool::AntiAfk, Str::afk, Page::AntiAfk}, {Tool::Background, Str::back, Page::Background}};
+    float y = kHeader + 16, row = std::min(100.f, (h - 138 - y) / kToolCount), top = (100 - row) / 2;
     for (int i = 0; i < kToolCount; ++i) {
         const auto& c = cards[i];
         Id id = makeId("card", i);
-        Rect r{14, y, kSide - 29, 88};
+        Rect r{14, y, kSide - 29, row - 12};
         if (ui_.area(id, r)) go(c.page);
         if (ui_.drawing) {
             bool on = page_ == c.page;
             RunState st = engine_->status(c.tool).state;
             if (on || ui_.isHot(id)) gfx_.fill(r, on ? ui_.theme.input : ui_.theme.hover, 12);
             gfx_.stroke(r, on ? ui_.theme.accent : ui_.theme.line, 2, 11);
-            gfx_.text(t(c.name), {r.x + 8, r.y + 18, r.w - 16, 26}, ui_.theme.ink, {17, true}, Align::Center);
+            gfx_.text(t(c.name), {r.x + 8, r.y + 18 - top, r.w - 16, 26}, ui_.theme.ink, {17, true}, Align::Center);
             std::string s = t(st == RunState::Off ? Str::off : st == RunState::Waiting ? Str::waiting : Str::running);
             float tw = ui_.widthOf(s, {13}), sx = r.x + (r.w - tw - 16) / 2;
             Color col = st == RunState::Off ? ui_.theme.muted : st == RunState::Waiting ? ui_.theme.warn : ui_.theme.ok;
-            if (st == RunState::Running) gfx_.circle(sx + 4.5f, r.y + 58, 4.5f, col);
-            else gfx_.ring(sx + 4.5f, r.y + 58, 3.75f, col, 1.5f);
-            gfx_.text(s, {sx + 16, r.y + 48, tw + 2, 20}, col, {13});
+            if (st == RunState::Running) gfx_.circle(sx + 4.5f, r.y + 58 - top, 4.5f, col);
+            else gfx_.ring(sx + 4.5f, r.y + 58 - top, 3.75f, col, 1.5f);
+            gfx_.text(s, {sx + 16, r.y + 48 - top, tw + 2, 20}, col, {13});
         }
         ui_.focusRing(id, r, 12);
-        y += 100;
+        y += row;
     }
 
     y = std::max(y, h - 138);
@@ -387,6 +411,7 @@ void App::bellPopup(Rect button) {
         for (const Macro& m : pr.keyboard.macros)
             if (!m.hotkey && notes.size() < 5) notes.push_back(m.name);
         if (!pr.afk.hotkey) notes.push_back(t(Str::afk));
+        if (!pr.background.hotkey && !pr.background.exe.empty()) notes.push_back(t(Str::back));
         if (!s_.panicKey) notes.push_back(t(Str::panic));
         for (std::string& n : notes) n += " " + t(Str::nKey);
         if (!pr.lock.on) notes.push_back(t(Str::lockOff));
@@ -399,7 +424,7 @@ void App::bellPopup(Rect button) {
 // ---- Parts of the tool pages --------------------------------------------------------------
 
 float App::toolHead(Tool tool, float x, float y, float w) {
-    static const Str names[] = {Str::mouse, Str::kb, Str::afk};
+    static const Str names[] = {Str::mouse, Str::kb, Str::afk, Str::back};
     ToolStatus st = engine_->status(tool);
     bool on = st.state != RunState::Off;
     std::string label = t(on ? Str::stop : Str::start);
@@ -407,7 +432,8 @@ float App::toolHead(Tool tool, float x, float y, float w) {
     if (ui_.button(makeId("start", static_cast<int>(tool)), {x + w - bw, y + 6, bw, 44}, label, on ? ButtonKind::Danger : ButtonKind::Primary))
         startOrStop(tool);
     // The window lock is why nothing happens: say so and offer to turn it off.
-    bool locked = profile().lock.on && (st.state == RunState::Waiting || (!on && refused_ == static_cast<int>(tool)));
+    bool back = tool == Tool::Background;
+    bool locked = !back && profile().lock.on && (st.state == RunState::Waiting || (!on && refused_ == static_cast<int>(tool)));
     if (locked) {
         float lw = ui_.buttonWidth(t(Str::unlock));
         bw += lw + 10;
@@ -418,14 +444,15 @@ float App::toolHead(Tool tool, float x, float y, float w) {
     if (ui_.drawing) {
         gfx_.text(t(names[static_cast<int>(tool)]), {x, y, w - bw - 16, 34}, ui_.theme.ink, {28, true});
     }
-    Color c = locked ? ui_.theme.warn : st.state != RunState::Running ? ui_.theme.muted : adminFront_ ? ui_.theme.warn : ui_.theme.ok;
+    bool problem = back && (st.state == RunState::Waiting || st.hint == Hint::GameClosed || st.hint == Hint::GameBlocked || (!on && refused_ == static_cast<int>(tool)));
+    Color c = locked || problem ? ui_.theme.warn : st.state != RunState::Running ? ui_.theme.muted : adminFront_ && !back ? ui_.theme.warn : ui_.theme.ok;
     float h = ui_.label(statusText(tool, st), x, y + 34, w - bw - 16, c);
     return y + 34 + std::max(h, 22.f) + kGap;
 }
 
 float App::hotkeyPanel(Tool tool, float x, float y, float w, float minH) {
     auto p = ui_.beginPanel(makeId("hotkey", static_cast<int>(tool)), x, y, w, minH);
-    Key* key = tool == Tool::Mouse ? &profile().mouse.hotkey : tool == Tool::AntiAfk ? &profile().afk.hotkey : &macro().hotkey;
+    Key* key = tool == Tool::Mouse ? &profile().mouse.hotkey : tool == Tool::AntiAfk ? &profile().afk.hotkey : tool == Tool::Background ? &profile().background.hotkey : &macro().hotkey;
     std::string title = t(Str::hk);
     if (tool == Tool::Keyboard) title += ": " + macro().name;
     float cy = p.cy + heading(title, p.cx, p.cy, p.cw) + 12;
@@ -476,6 +503,7 @@ float App::lockPanel(float x, float y, float w, float minH) {
     float bw = ui_.buttonWidth(t(Str::choose));
     if (ui_.button(makeId("lock.choose"), {p.cx + p.cw - bw, cy, bw, 44}, t(Str::choose))) {
         windows_ = listOpenWindows();
+        pickGame_ = false;
         dialog_ = Dialog::Windows;
         listen_ = Listen::None;
     }
@@ -818,6 +846,109 @@ float App::keyboardPage(float x, float y, float w) {
     return std::max(a, b);
 }
 
+// ---- Steps and loop, for Anti-AFK and the background macro ----------------------------------------------
+
+float App::stepsPanel(AfkConfig& f, bool background, float x, float y, float w, float minH) {
+    auto p = ui_.beginPanel(makeId("steps"), x, y, w, minH);
+    float cy = p.cy + heading(t(Str::steps), p.cx, p.cy, p.cw) + 12;
+    int n = static_cast<int>(f.steps.size());
+    float listH = clampTo(12 + 46 * static_cast<float>(n), 180.f, 400.f);
+    Rect list{p.cx, cy, p.cw, listH};
+    if (ui_.drawing) {
+        gfx_.fill(list, ui_.theme.input, 8);
+        if (n == 0) gfx_.text(t(Str::noSteps), list, ui_.theme.accentText, {20, true}, Align::Center);
+    }
+    float ly = ui_.beginScroll(makeId("step.list"), list.inset(0, 2)) + 4;
+    int up = -1, remove = -1;
+    for (int i = 0; i < n; ++i, ly += 46) {
+        Rect r{p.cx + 6, ly, p.cw - 12, 44};
+        if (ui_.drawing) gfx_.text(stepText(f.steps[static_cast<size_t>(i)]), {r.x + 10, r.y, r.w - 104, 44}, ui_.theme.ink, {15});
+        if (ui_.iconButton(makeId("step.up", i), {r.right() - 88, r.y, 44, 44}, kUp, i > 0, false, 16)) up = i;
+        if (ui_.iconButton(makeId("step.delete", i), {r.right() - 44, r.y, 44, 44}, kCross, true, false, 14)) remove = i;
+    }
+    ui_.endScroll(ly + 2);
+    if (up > 0) { std::swap(f.steps[static_cast<size_t>(up)], f.steps[static_cast<size_t>(up - 1)]); touched(); }
+    if (remove >= 0) { f.steps.erase(f.steps.begin() + remove); touched(); }
+    cy += listH + 12;
+
+    // New step: kind and value in the first row, duration and button in the second.
+    Step& s = background ? newBackStep_ : newStep_;
+    std::vector<StepType> types{StepType::HoldKey, StepType::Click, StepType::Move, StepType::Wait};
+    std::vector<std::string> kinds{t(Str::sKey), t(Str::sClick), t(Str::sMove), t(Str::sWait)};
+    if (background) {  // moving the mouse would need the real one
+        types.erase(types.begin() + 2);
+        kinds.erase(kinds.begin() + 2);
+    }
+    int type = static_cast<int>(std::find(types.begin(), types.end(), s.type) - types.begin());
+    cy += ui_.label(t(Str::stepType), p.cx, cy, p.cw, ui_.theme.muted, {14}) + 6;
+    float c = (p.cw - 8) / 2;
+    int k = ui_.select(makeId("new.kind"), {p.cx, cy, s.type == StepType::Wait ? p.cw : c, 44}, kinds, type);
+    if (k >= 0) { s.type = types[static_cast<size_t>(k)]; if (listen_ == Listen::Step) listen_ = Listen::None; }
+    Rect value{p.cx + c + 8, cy, c, 44};
+    if (s.type == StepType::HoldKey) {
+        keyButton(makeId("new.key"), value, s.key, Listen::Step, Str::setKey);
+    } else if (s.type == StepType::Click) {
+        int b = ui_.select(makeId("new.button"), value, {t(Str::left), t(Str::right), t(Str::middle)}, stepButton_ - 1);
+        if (b >= 0) stepButton_ = static_cast<uint16_t>(b + 1);
+    } else if (s.type == StepType::Move) {
+        int d = ui_.select(makeId("new.dir"), value, {t(Str::mL), t(Str::mR), t(Str::mU), t(Str::mD)}, static_cast<int>(s.dir));
+        if (d >= 0) s.dir = static_cast<Direction>(d);
+    }
+    cy += 52;
+    bool place = background && s.type == StepType::Click;
+    if (place) {
+        std::string label = spotLeft_ ? std::to_string(spotLeft_) : t(s.x < 0 ? Str::spot : Str::spotAgain);
+        if (ui_.button(makeId("new.spot"), {p.cx, cy, c, 44}, label)) later([this] { pickSpot(); });
+        std::string where = s.x < 0 ? t(Str::spotNone) : spotText(s);
+        if (ui_.drawing) gfx_.text(where, {p.cx + c + 8, cy, c, 44}, s.x < 0 ? ui_.theme.warn : ui_.theme.ink, {15});
+        cy += 52;
+    }
+    number(makeId("new.seconds"), {p.cx, cy, 84, 44}, s.seconds, 0.1, 3600, 1);
+    if (ui_.drawing) gfx_.text(t(Str::secs), {p.cx + 94, cy, c - 94, 44}, ui_.theme.muted, {15});
+    if (ui_.button(makeId("new.add"), {p.cx + c + 8, cy, c, 44}, t(Str::add), ButtonKind::Normal, (s.type != StepType::HoldKey || s.key) && (!place || s.x >= 0)) && f.steps.size() < 200) {
+        Step add = s;
+        if (s.type == StepType::Click) add.key = mouseKey(stepButton_);
+        else if (s.type != StepType::HoldKey) add.key = {};
+        if (!place) add.x = add.y = -1;
+        s.x = s.y = -1;  // every click gets a place of its own
+        f.steps.push_back(add);
+        ui_.scrollTo(makeId("step.list"), 1e6f);
+        touched();
+    }
+    return ui_.endPanel(p, cy + 44);
+}
+
+float App::loopPanel(AfkConfig& f, float x, float y, float w, float minH) {
+    auto p = ui_.beginPanel(makeId("loop"), x, y, w, minH);
+    float cy = p.cy + heading(t(Str::loop), p.cx, p.cy, p.cw) + 12;
+    auto option = [&](LoopMode mode, Str s) {
+        if (ui_.radio(makeId("loop", static_cast<int>(mode)), p.cx, cy, p.cw, t(s), f.loop == mode) && f.loop != mode) { f.loop = mode; touched(); }
+        cy += 42;
+    };
+    auto amount = [&](const char* id, int& v, Str unit) {
+        number(makeId(id), {p.cx + 30, cy, 84, 44}, v, 1, 99999);
+        if (ui_.drawing) gfx_.text(t(unit), {p.cx + 126, cy, p.cw - 126, 44}, ui_.theme.muted, {15});
+        cy += 52;
+    };
+    option(LoopMode::Count, Str::lCount);
+    if (f.loop == LoopMode::Count) amount("loop.count", f.count, Str::times);
+    option(LoopMode::Duration, Str::lTime);
+    if (f.loop == LoopMode::Duration) amount("loop.minutes", f.minutes, Str::mins);
+    option(LoopMode::Unlimited, Str::lInf);
+    cy += 6;
+    float lw = std::min(ui_.widthOf(t(Str::gap)), p.cw - 100);
+    if (ui_.drawing) gfx_.text(t(Str::gap), {p.cx, cy, lw, 44}, ui_.theme.ink, {15});
+    number(makeId("loop.gap"), {p.cx + lw + 12, cy, 84, 44}, f.gap, 0, 3600, 1);
+    if (ui_.drawing) gfx_.text(t(Str::secs), {p.cx + lw + 108, cy, p.cw - lw - 108, 44}, ui_.theme.muted, {15});
+    cy += 56;
+    double turn = f.loopSeconds();
+    std::string info = t(Str::one) + " " + num(turn) + " " + t(Str::s) + ". ";
+    if (f.loop == LoopMode::Unlimited) info += t(Str::never);
+    else info += t(Str::ends) + " " + formatClock(f.loop == LoopMode::Count ? turn * f.count - f.gap : f.minutes * 60.0) + ".";
+    cy += ui_.label(info, p.cx, cy, p.cw, ui_.theme.muted, kSmall);
+    return ui_.endPanel(p, cy);
+}
+
 // ---- Anti-AFK ---------------------------------------------------------------------------------------
 
 float App::antiAfkPage(float x, float y, float w) {
@@ -835,91 +966,97 @@ float App::antiAfkPage(float x, float y, float w) {
     y = lockPanel(right, y, half, minH) + kGap;
 
     minH = std::max(ui_.naturalHeight(makeId("steps")), ui_.naturalHeight(makeId("loop")));
-    float bottom;
-    {
-        auto p = ui_.beginPanel(makeId("steps"), x, y, half, minH);
-        float cy = p.cy + heading(t(Str::steps), p.cx, p.cy, p.cw) + 12;
-        int n = static_cast<int>(f.steps.size());
-        float listH = clampTo(12 + 46 * static_cast<float>(n), 180.f, 400.f);
-        Rect list{p.cx, cy, p.cw, listH};
-        if (ui_.drawing) {
-            gfx_.fill(list, ui_.theme.input, 8);
-            if (n == 0) gfx_.text(t(Str::noSteps), list, ui_.theme.accentText, {20, true}, Align::Center);
-        }
-        float ly = ui_.beginScroll(makeId("step.list"), list.inset(0, 2)) + 4;
-        int up = -1, remove = -1;
-        for (int i = 0; i < n; ++i, ly += 46) {
-            Rect r{p.cx + 6, ly, p.cw - 12, 44};
-            if (ui_.drawing) gfx_.text(stepText(f.steps[static_cast<size_t>(i)]), {r.x + 10, r.y, r.w - 104, 44}, ui_.theme.ink, {15});
-            if (ui_.iconButton(makeId("step.up", i), {r.right() - 88, r.y, 44, 44}, kUp, i > 0, false, 16)) up = i;
-            if (ui_.iconButton(makeId("step.delete", i), {r.right() - 44, r.y, 44, 44}, kCross, true, false, 14)) remove = i;
-        }
-        ui_.endScroll(ly + 2);
-        if (up > 0) { std::swap(f.steps[static_cast<size_t>(up)], f.steps[static_cast<size_t>(up - 1)]); touched(); }
-        if (remove >= 0) { f.steps.erase(f.steps.begin() + remove); touched(); }
-        cy += listH + 12;
+    float a = stepsPanel(f, false, x, y, half, minH), b = loopPanel(f, right, y, half, minH);
+    return std::max(a, b);
+}
 
-        // New step: kind and value in the first row, duration and button in the second.
-        Step& s = newStep_;
-        std::vector<std::string> kinds{t(Str::sKey), t(Str::sClick), t(Str::sMove), t(Str::sWait)};
-        cy += ui_.label(t(Str::stepType), p.cx, cy, p.cw, ui_.theme.muted, {14}) + 6;
-        float c = (p.cw - 8) / 2;
-        int k = ui_.select(makeId("new.kind"), {p.cx, cy, s.type == StepType::Wait ? p.cw : c, 44}, kinds, static_cast<int>(s.type));
-        if (k >= 0) { s.type = static_cast<StepType>(k); if (listen_ == Listen::Step) listen_ = Listen::None; }
-        Rect value{p.cx + c + 8, cy, c, 44};
-        if (s.type == StepType::HoldKey) {
-            keyButton(makeId("new.key"), value, s.key, Listen::Step, Str::setKey);
-        } else if (s.type == StepType::Click) {
-            int b = ui_.select(makeId("new.button"), value, {t(Str::left), t(Str::right), t(Str::middle)}, stepButton_ - 1);
-            if (b >= 0) stepButton_ = static_cast<uint16_t>(b + 1);
-        } else if (s.type == StepType::Move) {
-            int d = ui_.select(makeId("new.dir"), value, {t(Str::mL), t(Str::mR), t(Str::mU), t(Str::mD)}, static_cast<int>(s.dir));
-            if (d >= 0) s.dir = static_cast<Direction>(d);
-        }
-        cy += 52;
-        number(makeId("new.seconds"), {p.cx, cy, 84, 44}, s.seconds, 0.1, 3600, 1);
-        if (ui_.drawing) gfx_.text(t(Str::secs), {p.cx + 94, cy, c - 94, 44}, ui_.theme.muted, {15});
-        if (ui_.button(makeId("new.add"), {p.cx + c + 8, cy, c, 44}, t(Str::add), ButtonKind::Normal, s.type != StepType::HoldKey || s.key) && f.steps.size() < 200) {
-            Step add = s;
-            if (s.type == StepType::Click) add.key = mouseKey(stepButton_);
-            else if (s.type != StepType::HoldKey) add.key = {};
-            f.steps.push_back(add);
-            ui_.scrollTo(makeId("step.list"), 1e6f);
-            touched();
-        }
-        bottom = ui_.endPanel(p, cy + 44);
+// ---- Background macro ----------------------------------------------------------------------------------
+
+float App::gamePanel(float x, float y, float w, float minH) {
+    auto p = ui_.beginPanel(makeId("game"), x, y, w, minH);
+    const BackgroundConfig& b = background();
+    float cy = p.cy + heading(t(Str::backGame), p.cx, p.cy, p.cw) + 12;
+    float bw = ui_.buttonWidth(t(Str::choose));
+    if (ui_.button(makeId("game.choose"), {p.cx + p.cw - bw, cy, bw, 44}, t(Str::choose))) {
+        windows_ = listOpenWindows();
+        pickGame_ = true;
+        dialog_ = Dialog::Windows;
+        listen_ = Listen::None;
     }
+    float tw = p.cw - bw - 12;
+    if (b.exe.empty()) {
+        if (ui_.drawing) gfx_.text(t(Str::noWin), {p.cx, cy, tw, 44}, ui_.theme.warn, kSmall);
+    } else if (ui_.drawing) {
+        gfx_.text(b.title.empty() ? b.exe : b.title, {p.cx, cy, tw, 22}, ui_.theme.ink, kBold);
+        gfx_.text(b.exe, {p.cx, cy + 22, tw, 20}, ui_.theme.muted, kSmall);
+    }
+    cy += 44 + 12;
+    cy += ui_.label(t(Str::backGameD), p.cx, cy, p.cw, ui_.theme.muted, kSmall);
+    return ui_.endPanel(p, cy);
+}
+
+float App::tryPanel(float x, float y, float w) {
+    auto p = ui_.beginPanel(makeId("try"), x, y, w);
+    BackgroundConfig& b = profile().background;
+    ToolStatus st = engine_->status(Tool::Background);
+    bool trying = st.state != RunState::Off && st.macroId == kTryRun;
+    float bw = std::max(130.f, ui_.buttonWidth(t(trying ? Str::stop : Str::tryB))), tw = p.cw - bw - 16;
+    float cy = p.cy + heading(t(Str::tryB), p.cx, p.cy, tw) + 8;
+    if (ui_.button(makeId("try.start"), {p.cx + p.cw - bw, p.cy, bw, 44}, t(trying ? Str::stop : Str::tryB), trying ? ButtonKind::Danger : ButtonKind::Normal, trying || st.state == RunState::Off)) {
+        if (trying) engine_->stop(Tool::Background);
+        else startTrial();
+    }
+    cy += ui_.label(t(Str::tryD), p.cx, cy, tw, ui_.theme.muted, kSmall);
+    cy = std::max(cy, p.cy + 44);
+    if (tryAsk_) {
+        cy += 14 + ui_.label(t(Str::tryAsk), p.cx, cy + 14, p.cw, ui_.theme.ink, kBold) + 10;
+        const Str answers[] = {Str::tryYes, Str::tryBroke, Str::tryNo};
+        float bx = p.cx;
+        for (int i = 0; i < 3; ++i) {
+            float aw = std::min(ui_.buttonWidth(t(answers[i])), p.cw);
+            if (bx > p.cx && bx + aw > p.cx + p.cw) {
+                bx = p.cx;
+                cy += 52;
+            }
+            if (ui_.button(makeId("try.answer", i), {bx, cy, aw, 44}, t(answers[i]))) {
+                b.tried = static_cast<BackgroundConfig::Tried>(i + 1);
+                tryAsk_ = false;
+                touched();
+            }
+            bx += aw + 10;
+        }
+        cy += 44;
+    } else if (b.tried != BackgroundConfig::Untried && !trying) {
+        bool good = b.tried == BackgroundConfig::Worked;
+        Str result = good ? Str::tryGood : b.tried == BackgroundConfig::Disturbed ? Str::tryMixed : Str::tryBad;
+        cy += 12 + ui_.label(t(result), p.cx, cy + 12, p.cw, good ? ui_.theme.ok : ui_.theme.warn);
+    }
+    return ui_.endPanel(p, cy);
+}
+
+float App::backgroundPage(float x, float y, float w) {
+    BackgroundConfig& b = profile().background;
+    y = toolHead(Tool::Background, x, y, w);
     {
-        auto p = ui_.beginPanel(makeId("loop"), right, y, half, minH);
-        float cy = p.cy + heading(t(Str::loop), p.cx, p.cy, p.cw) + 12;
-        auto option = [&](LoopMode mode, Str s) {
-            if (ui_.radio(makeId("loop", static_cast<int>(mode)), p.cx, cy, p.cw, t(s), f.loop == mode) && f.loop != mode) { f.loop = mode; touched(); }
-            cy += 42;
-        };
-        auto amount = [&](const char* id, int& v, Str unit) {
-            number(makeId(id), {p.cx + 30, cy, 84, 44}, v, 1, 99999);
-            if (ui_.drawing) gfx_.text(t(unit), {p.cx + 126, cy, p.cw - 126, 44}, ui_.theme.muted, {15});
-            cy += 52;
-        };
-        option(LoopMode::Count, Str::lCount);
-        if (f.loop == LoopMode::Count) amount("loop.count", f.count, Str::times);
-        option(LoopMode::Duration, Str::lTime);
-        if (f.loop == LoopMode::Duration) amount("loop.minutes", f.minutes, Str::mins);
-        option(LoopMode::Unlimited, Str::lInf);
-        cy += 6;
-        float lw = std::min(ui_.widthOf(t(Str::gap)), p.cw - 100);
-        if (ui_.drawing) gfx_.text(t(Str::gap), {p.cx, cy, lw, 44}, ui_.theme.ink, {15});
-        number(makeId("loop.gap"), {p.cx + lw + 12, cy, 84, 44}, f.gap, 0, 3600, 1);
-        if (ui_.drawing) gfx_.text(t(Str::secs), {p.cx + lw + 108, cy, p.cw - lw - 108, 44}, ui_.theme.muted, {15});
-        cy += 56;
-        double turn = f.loopSeconds();
-        std::string info = t(Str::one) + " " + num(turn) + " " + t(Str::s) + ". ";
-        if (f.loop == LoopMode::Unlimited) info += t(Str::never);
-        else info += t(Str::ends) + " " + formatClock(f.loop == LoopMode::Count ? turn * f.count - f.gap : f.minutes * 60.0) + ".";
-        cy += ui_.label(info, p.cx, cy, p.cw, ui_.theme.muted, kSmall);
-        bottom = std::max(bottom, ui_.endPanel(p, cy));
+        auto p = ui_.beginPanel(makeId("back.warn"), x, y, w);
+        float cy = p.cy + ui_.label(t(Str::backR), p.cx, p.cy, p.cw, ui_.theme.bad);
+        if (sameExe(b.exe.substr(0, 6), "Roblox")) cy += 6 + ui_.label(t(Str::backRoblox), p.cx, cy + 6, p.cw, ui_.theme.bad, kBold);
+        y = ui_.endPanel(p, cy) + kGap;
     }
-    return bottom;
+    float half = (w - kGap) / 2, right = x + half + kGap;
+    float minH = std::max(ui_.naturalHeight(makeId("hotkey", 3)), ui_.naturalHeight(makeId("game")));
+    hotkeyPanel(Tool::Background, x, y, half, minH);
+    y = gamePanel(right, y, half, minH) + kGap;
+
+    if ((sameExe(b.exe, "javaw.exe") || sameExe(b.exe, "java.exe")) && b.title.find("Minecraft") != std::string::npos) {
+        auto p = ui_.beginPanel(makeId("back.minecraft"), x, y, w);
+        float cy = p.cy + heading("Minecraft", p.cx, p.cy, p.cw) + 8;
+        y = ui_.endPanel(p, cy + ui_.label(t(Str::backMc), p.cx, cy, p.cw, ui_.theme.ink)) + kGap;
+    }
+
+    minH = std::max(ui_.naturalHeight(makeId("steps")), ui_.naturalHeight(makeId("loop")));
+    float c = stepsPanel(b, true, x, y, half, minH), d = loopPanel(b, right, y, half, minH);
+    return tryPanel(x, std::max(c, d) + kGap, w);
 }
 
 // ---- Profiles, settings, devices -----------------------------------------------------------------------
@@ -1167,19 +1304,14 @@ void App::dialogs(float w, float h) {
                 if (windows_.empty()) gfx_.text(t(Str::winNone), {p.cx, cy, p.cw, lh}, ui_.theme.muted, {15}, Align::Center);
             }
             float ly = ui_.beginScroll(makeId("window.list"), {p.cx, cy + 2, p.cw, lh - 4}) + 4;
-            WindowLock& l = profile().lock;
+            const std::string& chosen = pickGame_ ? background().exe : profile().lock.exe;
             for (size_t i = 0; i < windows_.size(); ++i, ly += 46) {
                 const OpenWindow& o = windows_[i];
                 Id id = makeId("window", static_cast<int>(i));
                 Rect r{p.cx + 6, ly, p.cw - 12, 44};
-                if (ui_.area(id, r)) {
-                    l.exe = o.exe;
-                    l.title = o.title;
-                    dialog_ = Dialog::None;
-                    touched();
-                }
+                if (ui_.area(id, r)) later([this, o] { chooseWindow(o); });
                 if (ui_.drawing) {
-                    bool on = sameExe(o.exe, l.exe);
+                    bool on = sameExe(o.exe, chosen) && (!pickGame_ || !IsWindow(chosenGame()) || o.window == chosenGame());
                     if (on || ui_.isHot(id)) gfx_.fill(r, ui_.theme.hover, 6);
                     if (on) gfx_.stroke(r, ui_.theme.accent, 1.5f, 6);
                     float ew = std::min(ui_.widthOf(o.exe, kSmall), 200.f);

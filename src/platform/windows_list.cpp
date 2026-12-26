@@ -118,7 +118,7 @@ std::vector<OpenWindow> listOpenWindows() {
         wchar_t title[256];
         // InternalGetWindowText does not wait for programs that have stopped responding.
         if (InternalGetWindowText(w, title, ARRAYSIZE(title)) <= 0) return TRUE;
-        OpenWindow item{utf8(title), exeOfWindow(w)};
+        OpenWindow item{utf8(title), exeOfWindow(w), w};
         wchar_t cls[64] = L"";
         GetClassNameW(w, cls, ARRAYSIZE(cls));
         if (item.exe.empty() || lstrcmpW(cls, L"Progman") == 0) return TRUE;
@@ -126,6 +126,24 @@ std::vector<OpenWindow> listOpenWindows() {
         return TRUE;
     }, reinterpret_cast<LPARAM>(&out));
     return out;
+}
+
+GameWindow findGame(const std::string& exe, const std::string& title, HWND chosen) {
+    if (exe.empty()) return {};
+    if (IsWindow(chosen) && sameExe(exeOfWindow(chosen), exe)) return {chosen, false};
+    HWND any = nullptr, titled = nullptr;
+    int fits = 0, titles = 0;
+    for (const OpenWindow& w : listOpenWindows()) {
+        if (!sameExe(w.exe, exe)) continue;
+        any = w.window;
+        ++fits;
+        if (w.title != title) continue;
+        titled = w.window;
+        ++titles;
+    }
+    if (fits == 1) return {any, false};
+    if (titles == 1) return {titled, false};
+    return {nullptr, fits > 1};
 }
 
 }  // namespace mf

@@ -250,6 +250,58 @@ static void adminGame(const wchar_t* exe, const wchar_t* self) {
     DestroyWindow(game);
 }
 
+// The background macro: chooses a game and a place, adds the click and tries it.
+static void backgroundPage(const wchar_t* exe, const std::wstring& settings, const Settings& before) {
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = gameProc;
+    wc.lpszClassName = L"TourGame";
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    RegisterClassW(&wc);
+    HWND game = CreateWindowExW(0, L"TourGame", L"Minecraft 1.21.11", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 40, 40, 700, 500, nullptr, nullptr, nullptr, nullptr);
+    HWND front = CreateWindowExW(0, L"TourGame", L"Main game", WS_OVERLAPPEDWINDOW, 900, 300, 500, 400, nullptr, nullptr, nullptr, nullptr);
+    pump(300);
+
+    Settings s = before;
+    s.lang = Lang::Turkish;
+    s.lightTheme = false;
+    CHECK(writeFile(settings, settingsToText(s)));
+    HANDLE process = start(exe);
+    RECT rc;
+    GetClientRect(g_window, &rc);
+    int w = rc.right * 96 / static_cast<int>(GetDpiForWindow(g_window));
+    click(130, 420);
+    shot(L"41-background");
+
+    // The rest of the page, filled in.
+    quit(process);
+    s.profile().background.exe = "javaw.exe";
+    s.profile().background.title = "Minecraft 1.21.11";
+    s.profile().background.steps = {{StepType::Click, mouseKey(MouseLeft), Direction::Right, 0.1, 0.5, 0.5}, {StepType::Wait, {}, Direction::Right, 1}, {StepType::HoldKey, keyboardKey(0x39), Direction::Right, 0.2}};
+    for (Lang lang : {Lang::Turkish, Lang::Russian}) {
+        s.lang = lang;
+        s.profile().background.tried = lang == Lang::Turkish ? BackgroundConfig::Worked : BackgroundConfig::Failed;
+        if (lang == Lang::Russian) s.profile().background.exe = "RobloxPlayerBeta.exe";
+        CHECK(writeFile(settings, settingsToText(s)));
+        process = start(exe);
+        click(130, 420);
+        shot(lang == Lang::Turkish ? L"42-background-filled" : L"44-background-russian");
+        INPUT wheel{};
+        wheel.type = INPUT_MOUSE;
+        wheel.mi.dwFlags = MOUSEEVENTF_WHEEL;
+        wheel.mi.mouseData = static_cast<DWORD>(-20 * WHEEL_DELTA);
+        moveTo(262 + (w - 288) / 2, 80);
+        SendInput(1, &wheel, sizeof wheel);
+        shot(lang == Lang::Turkish ? L"43-background-end" : L"45-background-russian-end");
+        if (lang == Lang::Russian) {
+            SetWindowPos(g_window, nullptr, 0, 0, 960, 600, SWP_NOMOVE | SWP_NOZORDER);
+            shot(L"46-background-small");
+        }
+        quit(process);
+    }
+    DestroyWindow(front);
+    DestroyWindow(game);
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc == 3 && lstrcmpW(argv[1], L"--probe") == 0)
         return blocksInput(reinterpret_cast<HWND>(static_cast<UINT_PTR>(_wcstoui64(argv[2], nullptr, 10)))) ? 1 : 0;
@@ -531,6 +583,8 @@ int wmain(int argc, wchar_t** argv) {
     CHECK(readFile(settings, text) && settingsFromText(text, fresh) && fresh.profiles.size() == 4 && fresh.panicKey == keyboardKey(kScanF9));
     CHECK(readFile(settings + L".damaged", text) && text == "broken");
 
+    CHECK(writeFile(settings, settingsToText(s)));
+    backgroundPage(argv[1], settings, s);
     CHECK(writeFile(settings, settingsToText(s)));
     adminGame(argv[1], argv[0]);
     return testResult();
