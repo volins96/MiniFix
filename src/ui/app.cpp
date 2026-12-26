@@ -265,6 +265,10 @@ void App::updateTray(bool add) {
     int state = (active > 0 ? 1 : 0) + 2 * static_cast<int>(s_.lang);
     if (!add && state == trayState_) return;
     trayState_ = state;
+    // The taskbar button shows the icon of the window.
+    HICON big = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(active > 0 ? IDI_ACTIVE : IDI_APP));
+    SendMessageW(window_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(big));
+    SendMessageW(window_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(active > 0 ? trayActive_ : trayIdle_));
     NOTIFYICONDATAW n{};
     n.cbSize = sizeof n;
     n.hWnd = window_;

@@ -17,21 +17,16 @@ using namespace mf;
 static HWND g_window;
 static std::wstring g_out;
 
-static void shot(const wchar_t* name) {
-    Sleep(250);
-    RECT r;
-    GetClientRect(g_window, &r);
-    POINT p{0, 0};
-    ClientToScreen(g_window, &p);
+static void picture(const wchar_t* name, POINT p, SIZE r) {
     HDC screen = GetDC(nullptr), dc = CreateCompatibleDC(screen);
     BITMAPINFO bi{};
-    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), r.right, -r.bottom, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), r.cx, -r.cy, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
     void* bits = nullptr;
     HBITMAP bmp = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
     HGDIOBJ old = SelectObject(dc, bmp);
-    BitBlt(dc, 0, 0, r.right, r.bottom, screen, p.x, p.y, SRCCOPY);
+    BitBlt(dc, 0, 0, r.cx, r.cy, screen, p.x, p.y, SRCCOPY);
     GdiFlush();
-    DWORD size = static_cast<DWORD>(r.right * r.bottom * 4);
+    DWORD size = static_cast<DWORD>(r.cx * r.cy * 4);
     BITMAPFILEHEADER fh{0x4D42, static_cast<DWORD>(sizeof fh + sizeof bi.bmiHeader + size), 0, 0, sizeof fh + sizeof bi.bmiHeader};
     std::string file(reinterpret_cast<char*>(&fh), sizeof fh);
     file.append(reinterpret_cast<char*>(&bi.bmiHeader), sizeof bi.bmiHeader);
@@ -42,6 +37,24 @@ static void shot(const wchar_t* name) {
     DeleteDC(dc);
     ReleaseDC(nullptr, screen);
 }
+
+static void shot(const wchar_t* name) {
+    Sleep(250);
+    RECT r;
+    GetClientRect(g_window, &r);
+    POINT p{0, 0};
+    ClientToScreen(g_window, &p);
+    picture(name, p, {r.right, r.bottom});
+}
+
+static void taskbar(const wchar_t* name) {
+    Sleep(1000);
+    RECT r{};
+    CHECK(GetWindowRect(FindWindowW(L"Shell_TrayWnd", nullptr), &r));
+    picture(name, {r.left, r.top}, {r.right - r.left, r.bottom - r.top});
+}
+
+static LRESULT windowIcon() { return SendMessageW(g_window, WM_GETICON, ICON_BIG, 0); }
 
 static void mouse(DWORD flags) {
     INPUT in{};
@@ -178,10 +191,24 @@ int wmain(int argc, wchar_t** argv) {
     click(right + 30, 186);  // window lock off
     click(right + 400, 390);  // manual speed
     shot(L"16-manual-russian-light");
+    taskbar(L"22-taskbar-ready");
+    LRESULT ready = windowIcon();
+    CHECK(ready != 0);
     click(w - 90, 110);  // start; waits because MiniFix itself is in front
     click(130, 220);
     click(w - 90, 110);
     shot(L"17-two-tools");
+    taskbar(L"23-taskbar-running");
+    CHECK(windowIcon() != ready);  // with the green dot
+    click(w - 90, 110);            // it stays until the last tool stops
+    CHECK(windowIcon() != ready);
+    click(130, 120);
+    click(w - 90, 110);
+    CHECK(windowIcon() == ready);
+    taskbar(L"24-taskbar-stopped");
+    click(w - 90, 110);
+    click(130, 220);
+    click(w - 90, 110);
     Sleep(300);
     memory(pi.hProcess, "open");
     SetWindowPos(g_window, nullptr, 0, 0, 960, 600, SWP_NOMOVE | SWP_NOZORDER);

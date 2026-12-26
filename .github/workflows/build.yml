@@ -54,6 +54,9 @@ jobs:
           $p = Start-Process MiniFix\MiniFix-Setup.exe /S -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "setup returned $($p.ExitCode)" }
           if (!(Test-Path "$dir\MiniFix.exe")) { throw "not installed" }
+          # Once more with the shortcut in the Start menu, which can change the taskbar button.
+          tests\ui_tour.exe "$dir\MiniFix.exe" pictures\installed
+          if ($LASTEXITCODE -ne 0) { throw "the installed program failed the tour" }
           $env:MINIFIX_OFFLINE = "1"
           $app = Start-Process "$dir\MiniFix.exe" -PassThru
           Start-Sleep 3
