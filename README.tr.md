@@ -23,7 +23,7 @@ Programda ayrıca:
 
 ## Kurulum
 
-64 bit Windows 11 gerekir. İki indirme seçeneği var:
+64 bit Windows 11 gerekir. [Yayınlar sayfasından](https://github.com/volins96/MiniFix/releases/latest) indirebilirsin. İki dosya var:
 
 - `MiniFix-Setup.exe` programı senin kullanıcı hesabına kurar, yönetici izni istemez.
 - `MiniFix.exe` kurulum olmadan çalışır. Ayarlar yanında dursun istersen (örneğin USB bellekte) aynı klasöre `portable.txt` adında boş bir dosya koy.

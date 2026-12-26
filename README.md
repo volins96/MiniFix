@@ -23,7 +23,7 @@ Also in the program:
 
 ## Installing
 
-MiniFix needs 64-bit Windows 11. There are two downloads:
+MiniFix needs 64-bit Windows 11. Download it from the [releases page](https://github.com/volins96/MiniFix/releases/latest). There are two files:
 
 - `MiniFix-Setup.exe` installs it for your user account. No administrator rights needed.
 - `MiniFix.exe` runs without installing. To keep the settings next to it, for example on a USB stick, create an empty file named `portable.txt` in the same folder.
