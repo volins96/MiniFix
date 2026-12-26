@@ -7,6 +7,7 @@
 #include <psapi.h>
 #include <winsafer.h>
 
+#include <cmath>
 #include <string>
 
 #include "../src/core/model.h"
@@ -272,8 +273,69 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     click(130, 420);
     shot(L"41-background");
 
-    // The rest of the page, filled in.
+    click(w - 100, 295);  // choose a window
+    shot(L"41b-choose-game");
     quit(process);
+
+    // Show the place, add the click, try it while another window is in front, and answer.
+    s.profile().background.exe = "ui_tour.exe";
+    s.profile().background.title = "Tour game";
+    SetWindowTextW(game, L"Tour game");
+    CHECK(writeFile(settings, settingsToText(s)));
+    process = start(exe);
+    click(130, 420);
+    auto toEnd = [&] {
+        INPUT in{};
+        in.type = INPUT_MOUSE;
+        in.mi.dwFlags = MOUSEEVENTF_WHEEL;
+        in.mi.mouseData = static_cast<DWORD>(-20 * WHEEL_DELTA);
+        moveTo(262 + (w - 288) / 2, 80);
+        SendInput(1, &in, sizeof in);
+        Sleep(300);
+    };
+    int h = rc.bottom * 96 / static_cast<int>(GetDpiForWindow(g_window)), half = (w - 304) / 2;
+    toEnd();
+    shot(L"47-before-place");
+    click(389, h - 213);  // show the place
+    POINT place{200, 100};
+    ClientToScreen(game, &place);
+    SetCursorPos(place.x, place.y);
+    pump(1500);
+    CHECK(GetForegroundWindow() == game);
+    picture(L"48-place", {0, 0}, {GetSystemMetrics(SM_CXSCREEN), 700});
+    pump(4500);
+    shot(L"49-place-saved");
+    click(262 + half - 120, h - 161);  // add
+    g_clicks = 0;
+    click(w - 110, h - 69);  // try
+    shot(L"50-trying");
+    ShowWindow(front, SW_SHOW);
+    SetForegroundWindow(front);
+    CHECK(GetForegroundWindow() == front);
+    pump(2000);
+    CHECK(g_clicks == 0);
+    pump(8500);
+    std::printf("clicks in the back: %ld\n", g_clicks);
+    CHECK(g_clicks == 10 && GetForegroundWindow() == front);
+    ShowWindow(front, SW_HIDE);
+    SetForegroundWindow(g_window);
+    Sleep(300);
+    toEnd();
+    shot(L"51-ask");
+    click(330, h - 66);  // it worked
+    Sleep(1200);
+    toEnd();
+    shot(L"52-answered");
+    quit(process);
+    std::string text;
+    Settings r;
+    CHECK(readFile(settings, text) && settingsFromText(text, r));
+    const BackgroundConfig& b = r.profile().background;
+    CHECK(b.tried == BackgroundConfig::Worked && b.steps.size() == 1);
+    GetClientRect(game, &rc);
+    CHECK(b.steps.size() == 1 && std::abs(b.steps[0].x * rc.right - 200) < 2 && std::abs(b.steps[0].y * rc.bottom - 100) < 2);
+
+    // The rest of the page, filled in.
     s.profile().background.exe = "javaw.exe";
     s.profile().background.title = "Minecraft 1.21.11";
     s.profile().background.steps = {{StepType::Click, mouseKey(MouseLeft), Direction::Right, 0.1, 0.5, 0.5}, {StepType::Wait, {}, Direction::Right, 1}, {StepType::HoldKey, keyboardKey(0x39), Direction::Right, 0.2}};

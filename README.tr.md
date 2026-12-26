@@ -1,6 +1,6 @@
 # MiniFix
 
-Windows 11 için ücretsiz, açık kaynak ve hafif oyun araçları: mouse makrosu, klavye makrosu ve Anti-AFK tek bir küçük programda.
+Windows 11 için ücretsiz, açık kaynak ve hafif oyun araçları: mouse makrosu, klavye makrosu, Anti-AFK ve arka plan makrosu tek bir küçük programda.
 
 [English](README.md)
 
@@ -11,10 +11,11 @@ Windows 11 için ücretsiz, açık kaynak ve hafif oyun araçları: mouse makros
 - **Mouse makro**: Sol, sağ veya orta tuşa saniyede 5 ile 100 arası tıklar ya da tuşu basılı tutar (MiniFix her açıldığında kapalı gelir). Manuel ayarda tam hız, basılı kalma payı, değişken hız ve tıklama sınırı var.
 - **Klavye makro**: Tuşları ve tıklamaları kaydeder. Her aksiyonu ve gecikmesini düzenleyebilirsin. Bir kez, belirli sayıda, tuş basılıyken veya tekrar basana kadar çalışır.
 - **Anti-AFK**: Kendi hazırladığın tuş, tıklama, mouse hareketi ve bekleme adımlarını tekrarlar. Tekrar sayısı, süre veya sınırsız seçilir.
+- **Arka plan makrosu**: Sen bir oyunu oynarken ikinci oyuna tıklama ve tuş gönderir. Farene ve öndeki oyuna dokunmaz. Her oyunda çalışmaz, bu yüzden önce **Dene**'ye bas. İkinci oyun ekranda açık kalmalı, küçültülmemeli.
 
 Programda ayrıca:
 
-- **Pencere kilidi**: Makrolar sadece seçtiğin oyunda çalışır. MiniFix her açıldığında kapalı gelir, seçtiğin oyun hatırlanır.
+- **Pencere kilidi**: İlk üç araç sadece seçtiğin oyunda çalışır. MiniFix her açıldığında kapalı gelir, seçtiğin oyun hatırlanır.
 - **Panik tuşu**: Her şeyi anında durdurur, basılı tuşları bırakır. Sen değiştirene kadar F9 tuşudur.
 - **Sesler**: Bir araç açılınca veya kapanınca kısa bir ses. MiniFix'in sesini veya kendi dosyanı kullanırsın. Sen açana kadar kapalıdır.
 - **Profiller**: Her oyun için ayrı ayar, içe ve dışa aktarma.
