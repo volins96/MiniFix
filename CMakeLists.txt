@@ -37,10 +37,10 @@ if(WIN32)
   add_library(minifix_engine STATIC
     src/engine.cpp
     src/platform/devices.cpp src/platform/input_listener.cpp src/platform/keys.cpp src/platform/output.cpp
-    src/platform/system.cpp src/platform/win.cpp src/platform/windows_list.cpp
+    src/platform/sound.cpp src/platform/system.cpp src/platform/win.cpp src/platform/windows_list.cpp
     src/tools/anti_afk.cpp src/tools/keyboard_macro.cpp src/tools/mouse_macro.cpp src/tools/runner.cpp)
   target_link_libraries(minifix_engine PUBLIC minifix_core
-    user32 gdi32 advapi32 shell32 ole32 dwmapi winhttp cfgmgr32 hid)
+    user32 gdi32 advapi32 shell32 ole32 dwmapi winhttp cfgmgr32 hid winmm mfuuid)
 
   add_executable(MiniFix WIN32 src/main.cpp src/ui/app.cpp src/ui/gfx.cpp src/ui/pages.cpp src/ui/ui.cpp src/minifix.rc)
   target_link_libraries(MiniFix PRIVATE minifix_engine d2d1 dwrite comdlg32)
@@ -50,8 +50,8 @@ if(WIN32)
     target_link_options(MiniFix PRIVATE /MANIFEST:NO)
   endif()
 
-  # Send real input to a desktop: the first to windows of its own, the second to MiniFix.exe.
-  foreach(name input_tests ui_tour)
+  # input_tests sends real input to windows of its own, ui_tour to MiniFix.exe.
+  foreach(name input_tests sound_tests ui_tour)
     add_executable(${name} tests/${name}.cpp)
     target_link_libraries(${name} PRIVATE minifix_engine)
     if(MINGW)

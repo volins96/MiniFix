@@ -15,7 +15,8 @@ Windows 11 için ücretsiz, açık kaynak ve hafif oyun araçları: mouse makros
 Programda ayrıca:
 
 - **Pencere kilidi**: Makrolar sadece seçtiğin oyunda çalışır. MiniFix her açıldığında kapalı gelir, seçtiğin oyun hatırlanır.
-- **Panik tuşu**: Her şeyi anında durdurur, basılı tuşları bırakır.
+- **Panik tuşu**: Her şeyi anında durdurur, basılı tuşları bırakır. Sen değiştirene kadar F9 tuşudur.
+- **Sesler**: Bir araç açılınca veya kapanınca kısa bir ses. MiniFix'in sesini veya kendi dosyanı kullanırsın. Sen açana kadar kapalıdır.
 - **Profiller**: Her oyun için ayrı ayar, içe ve dışa aktarma.
 - **Cihazlar**: Makroyu hangi fare veya klavyenin başlatabileceğini seçersin.
 - İngilizce, Türkçe, İspanyolca ve Rusça, koyu ve açık tema, altı vurgu rengi.
@@ -32,7 +33,8 @@ Dosyalar imzalı olmadığı için Windows ilk açılışta "bilinmeyen yayınc�
 ## Bilmekte fayda var
 
 - Makrolar MiniFix penceresinin içine asla tıklamaz. Başlat'a bas, sonra oyuna geç.
-- Oyun yönetici olarak çalışıyorsa Windows normal programlardan gelen tuşları engeller. MiniFix'i de yönetici olarak başlat.
+- Oyun yönetici olarak çalışıyorsa Windows normal programlardan gelen tuşları engeller. Böyle olunca MiniFix sana haber verir. MiniFix'i de yönetici olarak başlat.
+- Bir araç çalışırken Windows kendiliğinden uyku moduna geçmez.
 - Pencereyi kapatınca MiniFix saatin yanında çalışmaya devam eder. Tamamen kapatmak için simgesine sağ tıkla.
 - MiniFix günde bir kez GitHub'a yeni sürüm olup olmadığını sorar. Başka bir şey göndermez, kendini güncellemez.
 

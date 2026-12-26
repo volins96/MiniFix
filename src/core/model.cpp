@@ -63,6 +63,7 @@ Profile emptyProfile(std::string name) {
 
 Settings defaultSettings() {
     Settings s;
+    s.panicKey = keyboardKey(kScanF9);
     s.profiles.push_back(emptyProfile("Default"));
 
     Profile farm = emptyProfile("Farm");
@@ -169,13 +170,16 @@ static Json profileJson(const Profile& p) {
 std::string settingsToText(const Settings& s) {
     Json j = Json::object();
     j.set("minifix", "settings");
-    j.set("version", 1);
+    j.set("version", 2);
     j.set("language", static_cast<int>(s.lang));
     j.set("lightTheme", s.lightTheme);
     j.set("accent", static_cast<int>(s.accent));
     j.set("riskAccepted", s.riskAccepted);
     j.set("trayHintShown", s.trayHintShown);
     j.set("panicKey", keyJson(s.panicKey));
+    j.set("sounds", s.sounds);
+    j.set("soundOn", s.soundOn);
+    j.set("soundOff", s.soundOff);
     j.set("deviceId", s.deviceId);
     j.set("deviceName", s.deviceName);
     j.set("seenVersion", s.seenVersion);
@@ -318,6 +322,11 @@ static Profile readProfile(const Json& j) {
     return p;
 }
 
+static bool usesKey(const Profile& p, Key k) {
+    const auto& list = p.keyboard.macros;
+    return p.mouse.hotkey == k || p.afk.hotkey == k || std::any_of(list.begin(), list.end(), [&](const Macro& m) { return m.hotkey == k; });
+}
+
 bool settingsFromText(const std::string& text, Settings& out) {
     Json j;
     if (!Json::parse(text, j) || j["minifix"].asString() != "settings") return false;
@@ -328,12 +337,19 @@ bool settingsFromText(const std::string& text, Settings& out) {
     s.riskAccepted = j["riskAccepted"].asBool(false);
     s.trayHintShown = j["trayHintShown"].asBool(false);
     s.panicKey = hotkey(j["panicKey"]);
+    s.sounds = j["sounds"].asBool(false);
+    s.soundOn = name(j["soundOn"], "");
+    s.soundOff = name(j["soundOff"], "");
     s.deviceId = j["deviceId"].asString();
     s.deviceName = j["deviceName"].asString();
     s.seenVersion = j["seenVersion"].asString();
     for (const Json& p : j["profiles"].items())
         if (s.profiles.size() < kMaxProfiles) s.profiles.push_back(readProfile(p));
     if (s.profiles.empty()) s.profiles.push_back(emptyProfile("Default"));
+    // Version 1 started without a panic key. Give it one unless a macro uses that key.
+    Key f9 = keyboardKey(kScanF9);
+    if (integer(j["version"], 1, 1, 1000) < 2 && !s.panicKey && std::none_of(s.profiles.begin(), s.profiles.end(), [&](const Profile& p) { return usesKey(p, f9); }))
+        s.panicKey = f9;
     s.active = integer(j["active"], 0, 0, static_cast<int>(s.profiles.size()) - 1);
     out = std::move(s);
     return true;

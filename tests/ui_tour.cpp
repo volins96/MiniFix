@@ -5,11 +5,13 @@
 #include "../src/platform/win.h"
 
 #include <psapi.h>
+#include <winsafer.h>
 
 #include <string>
 
 #include "../src/core/model.h"
 #include "../src/platform/system.h"
+#include "../src/platform/windows_list.h"
 #include "check.h"
 
 using namespace mf;
@@ -126,7 +128,99 @@ static HANDLE start(const wchar_t* exe) {
     return pi.hProcess;
 }
 
+// Does Windows know that MiniFix keeps the computer awake?
+static bool keepsAwake() {
+    std::string all;
+    FILE* f = _wpopen(L"powercfg /requests", L"r");
+    char buf[512];
+    while (f && fgets(buf, sizeof buf, f)) all += buf;
+    if (f) _pclose(f);
+    size_t system = all.find("SYSTEM:"), end = all.find("AWAYMODE:");
+    size_t at = all.find("MiniFix.exe", system == std::string::npos ? 0 : system);
+    return at != std::string::npos && at < end;
+}
+
+static LONG g_clicks;
+static LRESULT CALLBACK gameProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
+    if (m == WM_LBUTTONDOWN) ++g_clicks;
+    return DefWindowProcW(w, m, wp, lp);
+}
+static void pump(DWORD ms) {
+    MSG m;
+    for (ULONGLONG end = GetTickCount64() + ms; GetTickCount64() < end; Sleep(5))
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+}
+
+// This program runs as administrator. It starts another one without those rights.
+static HANDLE startWithoutRights(std::wstring cmd) {
+    SAFER_LEVEL_HANDLE level = nullptr;
+    HANDLE token = nullptr;
+    CHECK(SaferCreateLevel(SAFER_SCOPEID_USER, SAFER_LEVELID_NORMALUSER, SAFER_LEVEL_OPEN, &level, nullptr));
+    CHECK(SaferComputeTokenFromLevel(level, nullptr, &token, 0, nullptr));
+    SaferCloseLevel(level);
+    BYTE sid[SECURITY_MAX_SID_SIZE];
+    DWORD size = sizeof sid;
+    CHECK(CreateWellKnownSid(WinMediumLabelSid, nullptr, sid, &size));
+    TOKEN_MANDATORY_LABEL label{{sid, SE_GROUP_INTEGRITY}};
+    CHECK(SetTokenInformation(token, TokenIntegrityLevel, &label, sizeof label + size));
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    CHECK(CreateProcessAsUserW(token, nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi));
+    CloseHandle(token);
+    CloseHandle(pi.hThread);
+    return pi.hProcess;
+}
+
+// A "game" that runs as administrator while MiniFix does not.
+static void adminGame(const wchar_t* exe, const wchar_t* self) {
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = gameProc;
+    wc.lpszClassName = L"AdminGame";
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    RegisterClassW(&wc);
+    HWND game = CreateWindowExW(WS_EX_TOPMOST, L"AdminGame", L"Admin game", WS_POPUP, 0, 0, 500, 400, nullptr, nullptr, nullptr, nullptr);
+
+    DWORD answer = 9;
+    HANDLE probe = startWithoutRights(L"\"" + std::wstring(self) + L"\" --probe " + std::to_wstring(reinterpret_cast<UINT_PTR>(game)));
+    pump(1500);
+    GetExitCodeProcess(probe, &answer);
+    CloseHandle(probe);
+    std::printf("seen from a normal program: %lu\n", answer);
+    CHECK(answer == 1);
+    CHECK(!blocksInput(game));  // with the same rights nothing is blocked
+
+    g_window = nullptr;
+    HANDLE process = startWithoutRights(L"\"" + std::wstring(exe) + L"\"");
+    for (int i = 0; i < 200 && !(g_window && IsWindowVisible(g_window)); ++i, Sleep(50)) g_window = FindWindowW(L"MiniFixWindow", nullptr);
+    CHECK(g_window != nullptr);
+    Sleep(800);
+    RECT rc;
+    GetClientRect(g_window, &rc);
+    int w = rc.right * 96 / static_cast<int>(GetDpiForWindow(g_window));
+    click(w - 90, 110);  // start
+    ShowWindow(game, SW_SHOW);
+    SetForegroundWindow(game);
+    CHECK(GetForegroundWindow() == game);
+    SetCursorPos(200, 200);
+    pump(2500);
+    std::printf("clicks that reached it: %ld\n", g_clicks);
+    taskbar(L"27-admin-taskbar");
+    shot(L"28-admin-status");
+    ShowWindow(game, SW_HIDE);
+    SetForegroundWindow(g_window);
+    Sleep(300);
+    click(w - 90, 110);  // stop
+    shot(L"29-admin-dot");
+    click(w - 336, 30);
+    shot(L"30-admin-bell");
+    quit(process);
+    DestroyWindow(game);
+}
+
 int wmain(int argc, wchar_t** argv) {
+    if (argc == 3 && lstrcmpW(argv[1], L"--probe") == 0)
+        return blocksInput(reinterpret_cast<HWND>(static_cast<UINT_PTR>(_wcstoui64(argv[2], nullptr, 10)))) ? 1 : 0;
     if (argc < 3) return 2;
     g_out = argv[2];
     CreateDirectoryW(g_out.c_str(), nullptr);
@@ -212,6 +306,14 @@ int wmain(int argc, wchar_t** argv) {
     click(w - 336, 30);   // bell
     shot(L"15-turkish-bell");
     key(VK_ESCAPE);
+    moveTo(w - 270, 30);
+    shot(L"15b-turkish-panic");
+    click(375, 30);
+    moveTo(262 + (w - 288) / 2, 300);
+    wheel.mi.mouseData = static_cast<DWORD>(-3 * WHEEL_DELTA);
+    SendInput(1, &wheel, sizeof wheel);
+    shot(L"15c-turkish-sound");
+    click(130, 120);
 
     // Longest texts, light theme and the smallest window.
     click(w - 183, 30);
@@ -277,12 +379,14 @@ int wmain(int argc, wchar_t** argv) {
     PostMessageW(g_window, WM_CLOSE, 0, 0);
     Sleep(1000);
     processorTime(pi.hProcess, "tools on");
+    CHECK(keepsAwake());
     CreateProcessW(argv[1], cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &second);
     CHECK(WaitForSingleObject(second.hProcess, 5000) == WAIT_OBJECT_0);
     Sleep(500);
     GetClientRect(g_window, &rc);
     click(rc.right * 96 / static_cast<int>(GetDpiForWindow(g_window)) - 275, 30);  // panic
     CHECK(windowIcon() == ready);
+    CHECK(!keepsAwake());
     PostMessageW(g_window, WM_CLOSE, 0, 0);
     Sleep(1000);
     processorTime(pi.hProcess, "nothing running");
@@ -308,5 +412,9 @@ int wmain(int argc, wchar_t** argv) {
     quit(process);
     CHECK(readFile(settings, text) && settingsFromText(text, s));
     CHECK(!s.profile().lock.on && s.profile().lock.exe == "game.exe");
+
+    s.lang = Lang::Turkish;
+    CHECK(writeFile(settings, settingsToText(s)));
+    adminGame(argv[1], argv[0]);
     return testResult();
 }

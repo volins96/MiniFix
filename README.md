@@ -15,7 +15,8 @@ Free, open-source and lightweight gaming tools for Windows 11: mouse macro, keyb
 Also in the program:
 
 - **Window lock**: macros only work in the game you choose. It is off every time MiniFix starts; your chosen game is remembered.
-- **Panic key**: stops everything at once and releases held keys.
+- **Panic key**: stops everything at once and releases held keys. It is F9 until you choose another.
+- **Sounds**: a short sound when a tool turns on or off, ours or your own file. Off until you turn it on.
 - **Profiles**: one for each game, with import and export.
 - **Devices**: choose which mouse or keyboard may start macros.
 - English, Turkish, Spanish and Russian, dark and light theme, six accent colors.
@@ -32,7 +33,8 @@ The files are not signed, so Windows may show an "unknown publisher" warning the
 ## Good to know
 
 - Macros never click inside the MiniFix window. Press Start, then switch to your game.
-- If a game runs as administrator, Windows blocks input from normal programs. Start MiniFix as administrator too.
+- If a game runs as administrator, Windows blocks input from normal programs. MiniFix tells you when that happens. Start MiniFix as administrator too.
+- While a tool is working, Windows does not go to sleep by itself.
 - Closing the window keeps MiniFix running next to the clock. Right-click its icon to exit.
 - Once a day MiniFix asks GitHub whether there is a new version. It sends nothing else, and it never updates itself.
 

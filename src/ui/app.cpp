@@ -11,6 +11,7 @@
 #include <cmath>
 
 #include "../platform/keys.h"
+#include "../platform/sound.h"
 #include "../platform/system.h"
 #include "../resource.h"
 #include "../version.h"
@@ -18,7 +19,7 @@
 namespace mf {
 
 constexpr UINT kMsgEngine = WM_APP + 1, kMsgPanic = WM_APP + 2, kMsgTray = WM_APP + 3, kMsgUpdate = WM_APP + 4;
-enum Timer : UINT_PTR { kTimerApply = 1, kTimerSave, kTimerToast, kTimerStatus, kTimerUpdate };
+enum Timer : UINT_PTR { kTimerApply = 1, kTimerSave, kTimerToast, kTimerStatus, kTimerUpdate, kTimerFront };
 enum TrayCommand { kTrayOpen = 1, kTrayPanic, kTrayExit };
 static UINT g_msgShow, g_msgQuit, g_msgTaskbar;
 
@@ -93,6 +94,9 @@ int App::run(HINSTANCE instance, bool startInTray) {
     applySettings();
     updateTray(true);
     afterEvent();
+    static App* self = this;
+    HWINEVENTHOOK hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
+                                         [](HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) { self->frontChanged(); }, 0, 0, WINEVENT_OUTOFCONTEXT);
     if (!startInTray || !s_.riskAccepted) showWindow();
 
     auto check = [w] {
@@ -112,6 +116,7 @@ int App::run(HINSTANCE instance, bool startInTray) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    if (hook) UnhookWinEvent(hook);
     engine_.reset();
     CloseHandle(single);
     return 0;
@@ -250,16 +255,76 @@ void App::hideToTray() {
     if (!s_.trayHintShown) {
         s_.trayHintShown = true;
         touched();
-        NOTIFYICONDATAW n{};
-        n.cbSize = sizeof n;
-        n.hWnd = window_;
-        n.uID = 1;
-        n.uFlags = NIF_INFO;
-        n.dwInfoFlags = NIIF_NONE;
-        lstrcpynW(n.szInfoTitle, L"MiniFix", ARRAYSIZE(n.szInfoTitle));
-        lstrcpynW(n.szInfo, wide(t(Str::hidTray)).c_str(), ARRAYSIZE(n.szInfo));
-        Shell_NotifyIconW(NIM_MODIFY, &n);
+        balloon(t(Str::hidTray));
     }
+}
+
+void App::balloon(const std::string& s) {
+    NOTIFYICONDATAW n{};
+    n.cbSize = sizeof n;
+    n.hWnd = window_;
+    n.uID = 1;
+    n.uFlags = NIF_INFO;
+    n.dwInfoFlags = NIIF_NONE;
+    lstrcpynW(n.szInfoTitle, L"MiniFix", ARRAYSIZE(n.szInfoTitle));
+    lstrcpynW(n.szInfo, wide(s).c_str(), ARRAYSIZE(n.szInfo));
+    Shell_NotifyIconW(NIM_MODIFY, &n);
+}
+
+void App::toolsChanged() {
+    bool on = false, off = false, working = false;
+    for (int i = 0; i < kToolCount; ++i) {
+        ToolStatus st = engine_->status(static_cast<Tool>(i));
+        int is = st.state == RunState::Off ? 0 : 1 + st.macroId;
+        if (is != toolWas_[i]) (is ? on : off) = true;
+        toolWas_[i] = is;
+        working |= st.state == RunState::Running;
+    }
+    keepAwake(working);  // not while it only waits for the game
+    if (on) adminGame_.clear();
+    if (s_.sounds && (on || off)) testSound(on);
+}
+
+void App::frontChanged() {
+    adminFront_ = blocksInput(GetForegroundWindow());
+    // Wait a moment: windows can come to the front only briefly.
+    if (adminFront_) SetTimer(window_, kTimerFront, 1500, nullptr);
+    else KillTimer(window_, kTimerFront);
+}
+
+void App::checkFront() {
+    KillTimer(window_, kTimerFront);
+    HWND front = GetForegroundWindow();
+    if (!blocksInput(front)) return;
+    std::string exe = exeOfWindow(front);
+    // Shortcuts do not reach MiniFix there either, so also look for a game when no tool is on.
+    if (engine_->activeCount() == 0 && !coversScreen(front) && !sameExe(exe, profile().lock.exe)) return;
+    adminGame_ = exe;
+    adminSeen_ = false;
+    if (adminTold_ != exe) {
+        adminTold_ = exe;
+        balloon(fill(t(Str::adminGame), exe));
+    }
+    refresh();
+}
+
+std::wstring App::soundFile(bool on) const {
+    if ((on ? s_.soundOn : s_.soundOff).empty()) return {};
+    return dataFolder() + (on ? L"\\sound-on.wav" : L"\\sound-off.wav");
+}
+
+void App::testSound(bool on) { playSound(soundFile(on), on ? IDW_ON : IDW_OFF); }
+
+void App::chooseSound(bool on) {
+    std::wstring path;
+    if (!pickFile(false, "", path, true)) return;
+    if (!importSound(path, dataFolder() + (on ? L"\\sound-on.wav" : L"\\sound-off.wav"))) {
+        say(t(Str::sndBad));
+        return;
+    }
+    (on ? s_.soundOn : s_.soundOff) = utf8(path.substr(path.find_last_of(L"\\/") + 1));
+    touched();
+    testSound(on);
 }
 
 void App::updateTray(bool add) {
@@ -303,10 +368,11 @@ void App::trayMenu() {
     if (cmd == kTrayExit) DestroyWindow(window_);
 }
 
-bool App::pickFile(bool save, const std::string& name, std::wstring& path) {
-    std::wstring filter = wide(t(Str::files)) + L" (*.minifix)";
+bool App::pickFile(bool save, const std::string& name, std::wstring& path, bool sound) {
+    std::wstring types = sound ? L"*.wav;*.mp3;*.m4a;*.wma" : L"*.minifix";
+    std::wstring filter = wide(t(sound ? Str::sndFiles : Str::files)) + L" (" + types + L")";
     filter += L'\0';
-    filter += L"*.minifix";
+    filter += types;
     filter += L'\0';
     filter += L'\0';
     std::wstring file = wide(name);
@@ -319,7 +385,7 @@ bool App::pickFile(bool save, const std::string& name, std::wstring& path) {
     o.lpstrFilter = filter.c_str();
     o.lpstrFile = file.data();
     o.nMaxFile = static_cast<DWORD>(file.size());
-    o.lpstrDefExt = L"minifix";
+    o.lpstrDefExt = sound ? nullptr : L"minifix";
     o.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_HIDEREADONLY | (save ? OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST : OFN_FILEMUSTEXIST);
     if (!(save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o))) return false;
     path = file.c_str();
@@ -490,6 +556,7 @@ LRESULT App::onMessage(UINT m, WPARAM wp, LPARAM lp) {
                 case kTimerSave: saveSettings(); break;
                 case kTimerToast: KillTimer(window_, kTimerToast); toast_.clear(); refresh(); break;
                 case kTimerStatus: updateTimer(); refresh(); break;
+                case kTimerFront: checkFront(); break;
             }
             return 0;
         case WM_DEVICECHANGE:
@@ -501,6 +568,7 @@ LRESULT App::onMessage(UINT m, WPARAM wp, LPARAM lp) {
             return TRUE;
 
         case kMsgEngine:
+            toolsChanged();
             updateTray(false);
             updateTimer();
             if (visible_) event({});

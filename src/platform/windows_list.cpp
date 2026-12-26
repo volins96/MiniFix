@@ -6,12 +6,16 @@
 
 namespace mf {
 
+static std::wstring pathOfProcess(HANDLE process) {
+    wchar_t buf[1024];
+    DWORD n = ARRAYSIZE(buf);
+    return QueryFullProcessImageNameW(process, 0, buf, &n) ? std::wstring(buf, n) : L"";
+}
+
 static std::string exeOfProcess(DWORD pid) {
     std::wstring path;
     if (HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
-        wchar_t buf[1024];
-        DWORD n = ARRAYSIZE(buf);
-        if (QueryFullProcessImageNameW(process, 0, buf, &n)) path.assign(buf, n);
+        path = pathOfProcess(process);
         CloseHandle(process);
     }
     if (path.empty()) {
@@ -55,6 +59,48 @@ std::string exeOfWindow(HWND window) {
         if (find.app) exe = exeOfProcess(find.app);
     }
     return exe;
+}
+
+// Integrity level of a process. Windows does not show the one of an
+// administrator's program to normal programs, which is an answer as well.
+static DWORD rightsOf(HANDLE process) {
+    HANDLE token;
+    if (!OpenProcessToken(process, TOKEN_QUERY, &token)) return GetLastError() == ERROR_ACCESS_DENIED ? SECURITY_MANDATORY_HIGH_RID : 0;
+    alignas(TOKEN_MANDATORY_LABEL) BYTE buf[128];
+    DWORD size = 0, level = 0;
+    if (GetTokenInformation(token, TokenIntegrityLevel, buf, sizeof buf, &size)) {
+        PSID sid = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(buf)->Label.Sid;
+        level = *GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1u);
+    }
+    CloseHandle(token);
+    return level;
+}
+
+bool blocksInput(HWND window) {
+    static const DWORD own = rightsOf(GetCurrentProcess());
+    if (own >= SECURITY_MANDATORY_HIGH_RID) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(window, &pid);
+    HANDLE process = pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr;
+    if (!process) return false;  // unknown: better no message than a wrong one
+    bool blocked = rightsOf(process) > own;
+    if (blocked) {
+        wchar_t windows[MAX_PATH];
+        int n = static_cast<int>(GetWindowsDirectoryW(windows, ARRAYSIZE(windows)));
+        std::wstring path = pathOfProcess(process);
+        if (static_cast<int>(path.size()) > n && CompareStringOrdinal(path.c_str(), n, windows, n, TRUE) == CSTR_EQUAL && path[static_cast<size_t>(n)] == L'\\') blocked = false;
+    }
+    CloseHandle(process);
+    return blocked;
+}
+
+bool coversScreen(HWND window) {
+    RECT r;
+    MONITORINFO m{};
+    m.cbSize = sizeof m;
+    if (!GetWindowRect(window, &r) || !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &m)) return false;
+    const RECT& s = m.rcMonitor;
+    return r.left <= s.left && r.top <= s.top && r.right >= s.right && r.bottom >= s.bottom;
 }
 
 std::vector<OpenWindow> listOpenWindows() {

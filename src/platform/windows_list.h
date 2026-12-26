@@ -18,6 +18,13 @@ std::vector<OpenWindow> listOpenWindows();
 // File name of the program that owns the window, for example "javaw.exe".
 std::string exeOfWindow(HWND window);
 
+// True when the program of the window runs with more rights than MiniFix, for
+// example as administrator. Windows then drops all input MiniFix sends to it.
+// Programs that belong to Windows itself, like the Task Manager, do not count.
+bool blocksInput(HWND window);
+
+bool coversScreen(HWND window);
+
 bool sameExe(const std::string& a, const std::string& b);
 
 }  // namespace mf

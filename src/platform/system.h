@@ -16,6 +16,9 @@ bool readFile(const std::wstring& path, std::string& out);
 // Writes a new file first and then swaps it in, so a crash never leaves half a file.
 bool writeFile(const std::wstring& path, const std::string& text);
 
+// While on, Windows does not go to sleep by itself. The screen may still turn off.
+void keepAwake(bool on);
+
 bool startsWithWindows();
 bool setStartWithWindows(bool on);
 

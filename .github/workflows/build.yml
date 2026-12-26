@@ -43,6 +43,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
       - run: tests\core_tests.exe
+      - run: tests\sound_tests.exe
+        if: always()
       - run: tests\input_tests.exe
         if: always()
       - run: tests\ui_tour.exe MiniFix\MiniFix.exe pictures

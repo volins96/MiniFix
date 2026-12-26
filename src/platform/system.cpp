@@ -57,6 +57,8 @@ bool writeFile(const std::wstring& path, const std::string& text) {
     return ok;
 }
 
+void keepAwake(bool on) { SetThreadExecutionState(on ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS); }
+
 static const wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 static std::wstring runCommand() { return L"\"" + exePath() + L"\" --tray"; }

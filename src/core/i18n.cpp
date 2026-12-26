@@ -63,4 +63,9 @@ std::string formatClock(double seconds) {
     return buf;
 }
 
+std::string fill(std::string text, const std::string& value) {
+    size_t i = text.find("%s");
+    return i == std::string::npos ? text : text.replace(i, 2, value);
+}
+
 }  // namespace mf

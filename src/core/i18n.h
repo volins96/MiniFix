@@ -23,4 +23,7 @@ bool parseNumber(const std::string& text, double& out);
 // 65 -> "01:05", 3700 -> "1:01:40"
 std::string formatClock(double seconds);
 
+// Puts the value in the place of "%s".
+std::string fill(std::string text, const std::string& value);
+
 }  // namespace mf

@@ -37,13 +37,20 @@ private:
     void hideToTray();
     void updateTray(bool add);
     void trayMenu();
+    void balloon(const std::string& s);
+    void toolsChanged();   // a tool turned on or off, by whatever way
+    void frontChanged();   // another window came to the front
+    void checkFront();     // tell the user when Windows blocks input to it
+    std::wstring soundFile(bool on) const;
+    void testSound(bool on);
+    void chooseSound(bool on);
     void loadSettings();
     void saveSettings();
     void applySettings();
     void touched();  // a setting changed: apply and save it shortly
     void updateTimer();
     void say(const std::string& s);
-    bool pickFile(bool save, const std::string& name, std::wstring& path);
+    bool pickFile(bool save, const std::string& name, std::wstring& path, bool sound = false);
     void openUrl(const wchar_t* url);
     // Runs after the current pass. For everything that opens a system dialog or
     // changes a list the page is looping over.
@@ -119,6 +126,9 @@ private:
     Job job_ = Job::NewProfile;
     int jobIndex_ = 0;
     std::string name_, toast_, newVersion_;
+    std::string adminGame_, adminTold_;  // the game that blocks input; the last one a balloon was shown for
+    bool adminSeen_ = false, adminFront_ = false;
+    int toolWas_[kToolCount]{};  // 0: off, otherwise 1 + macro id
     bool bell_ = false, visible_ = false, saveWarned_ = false, startsWithWindows_ = false;
     bool pointerOnMax_ = false, pressedOnMax_ = false;
 

@@ -33,11 +33,6 @@ constexpr char kCross[] = "M5 5L19 19M19 5L5 19";
 constexpr char kLogo[] =
     "M151 298H460L630 508L801 298H1109L884 559L629 992L378 559ZM378 559H190L629 992M884 559H1071L629 992";
 
-std::string fill(std::string text, const std::string& value) {
-    size_t i = text.find("%s");
-    return i == std::string::npos ? text : text.replace(i, 2, value);
-}
-
 }  // namespace
 
 Theme App::theme() const {
@@ -83,6 +78,7 @@ std::string App::stepText(const Step& s) const {
 std::string App::statusText(Tool tool, const ToolStatus& st) const {
     if (st.state == RunState::Off) return t(Str::ready);
     if (st.state == RunState::Waiting) return t(s_.profile().lock.on ? Str::waitLock : Str::waitWin);
+    if (adminFront_) return t(Str::adminStatus);
     std::string x = t(Str::running);
     if (tool == Tool::Mouse) {
         if (s_.profile().mouse.holdButton) return x + ", " + t(Str::holding);
@@ -226,14 +222,27 @@ void App::header(float w) {
         gfx_.text(t(Str::panic), {p.x + 38, p.y, pw - 40, 40}, rgb(0xFFFFFF), kBold);
     }
     ui_.focusRing(makeId("panic"), p);
+    if (ui_.drawing && ui_.isHot(makeId("panic")) && !bell_ && !ui_.popupOpen())
+        ui_.overlay([=, this] {
+            std::string key = t(Str::hk) + ": " + (s_.panicKey ? keyName(s_.panicKey) : t(Str::none));
+            float tw = std::min(260.f, std::max(ui_.widthOf(t(Str::panicTip), kSmall), ui_.widthOf(key, kSmall)) + 2);
+            float a = ui_.textHeight(t(Str::panicTip), tw, kSmall), th = a + 4 + ui_.textHeight(key, tw, kSmall);
+            Rect b{std::min(p.x + (p.w - tw - 24) / 2, w - tw - 32), p.bottom() + 10, tw + 24, th + 20};
+            gfx_.fill({b.x - 1, b.y - 1, b.w + 2, b.h + 2}, ui_.theme.line, 9);
+            gfx_.fill(b, ui_.theme.panel, 8);
+            ui_.label(t(Str::panicTip), b.x + 12, b.y + 10, tw, ui_.theme.ink, kSmall);
+            ui_.label(key, b.x + 12, b.y + 14 + a, tw, ui_.theme.muted, kSmall);
+        });
 
     r -= 50;
     bellRect_ = {r, 8, 44, 44};
     if (ui_.iconButton(makeId("bell"), bellRect_, kBell, true, bell_, 20)) {
         bell_ = !bell_;
+        adminSeen_ = true;
         if (!newVersion_.empty() && s_.seenVersion != newVersion_) { s_.seenVersion = newVersion_; touched(); }
     }
-    if (ui_.drawing && !newVersion_.empty() && s_.seenVersion != newVersion_) gfx_.circle(r + 31, 21, 4.5f, ui_.theme.accent);
+    bool admin = !adminGame_.empty() && !adminSeen_;
+    if (ui_.drawing && (admin || (!newVersion_.empty() && s_.seenVersion != newVersion_))) gfx_.circle(r + 31, 21, 4.5f, admin ? ui_.theme.red : ui_.theme.accent);
     if (bell_) bellPopup(bellRect_);
 
     auto sep = [&] { r -= 7; if (ui_.drawing) gfx_.fill({r, 17, 1, 26}, ui_.theme.line); r -= 6; };
@@ -345,6 +354,11 @@ void App::bellPopup(Rect button) {
         auto p = ui_.beginPanel(makeId("bell.panel"), x, y, w, 0, 0, 16, 14);
         float cy = p.cy + heading(t(Str::notif), p.cx, p.cy, p.cw) + 10;
         bool any = false;
+        if (!adminGame_.empty()) {
+            cy += ui_.label(fill(t(Str::adminGame), adminGame_), p.cx, cy, p.cw, ui_.theme.bad, kBold) + 4;
+            cy += ui_.label(t(Str::adminGameD), p.cx, cy, p.cw, ui_.theme.muted, kSmall) + 14;
+            any = true;
+        }
         if (!newVersion_.empty()) {
             std::string title = fill(t(Str::newVer), newVersion_);
             float hh = ui_.textHeight(title, p.cw, kBold) + ui_.textHeight(t(Str::newVerD), p.cw, kSmall) + 4;
@@ -384,7 +398,7 @@ float App::toolHead(Tool tool, float x, float y, float w) {
         startOrStop(tool);
     if (ui_.drawing) {
         gfx_.text(t(names[static_cast<int>(tool)]), {x, y, w - bw - 16, 34}, ui_.theme.ink, {28, true});
-        gfx_.text(statusText(tool, st), {x, y + 34, w - bw - 16, 22}, st.state == RunState::Running ? ui_.theme.ok : ui_.theme.muted, {15});
+        gfx_.text(statusText(tool, st), {x, y + 34, w - bw - 16, 22}, st.state != RunState::Running ? ui_.theme.muted : adminFront_ ? ui_.theme.warn : ui_.theme.ok, {15});
     }
     return y + 56 + kGap;
 }
@@ -987,6 +1001,35 @@ float App::settingsPage(float x, float y, float w) {
         if (listen_ == Listen::Panic) th += 4 + ui_.label(t(Str::listenD), p.cx, cy + th + 4, tw, ui_.theme.muted, kSmall);
         else if (!s_.panicKey) th += 4 + ui_.label(t(Str::unassigned), p.cx, cy + th + 4, tw, ui_.theme.warn, kSmall);
         y = ui_.endPanel(p, cy + std::max(th, 44.f)) + kGap;
+    }
+    {
+        auto p = ui_.beginPanel(makeId("set.sound"), x, y, w);
+        float cy = p.cy + heading(t(Str::sound), p.cx, p.cy, p.cw) + 4;
+        if (ui_.checkbox(makeId("snd.use"), p.cx, cy + 10, p.cw, t(Str::sndUse), s_.sounds)) { s_.sounds = !s_.sounds; touched(); }
+        cy += 56;
+        for (bool on : {true, false}) {
+            std::string& own = on ? s_.soundOn : s_.soundOff;
+            line(p, cy);
+            float bx = p.cx + p.cw, bw = ui_.buttonWidth(t(Str::sndPick));
+            if (!own.empty()) {
+                bx -= 44;
+                if (ui_.iconButton(makeId("snd.clear", on), {bx, cy + 7, 44, 44}, kCross, true, false, 14)) { own.clear(); touched(); }
+                bx -= 8;
+            }
+            bx -= bw;
+            if (ui_.button(makeId("snd.pick", on), {bx, cy + 7, bw, 44}, t(Str::sndPick))) later([this, on] { chooseSound(on); });
+            bw = ui_.buttonWidth(t(Str::sndPlay));
+            bx -= bw + 8;
+            if (ui_.button(makeId("snd.play", on), {bx, cy + 7, bw, 44}, t(Str::sndPlay))) testSound(on);
+            if (ui_.drawing) {
+                gfx_.text(t(on ? Str::sndOn : Str::sndOff), {p.cx, cy + 8, bx - p.cx - 12, 22}, ui_.theme.ink, {15});
+                gfx_.text(own.empty() ? t(Str::sndOurs) : own, {p.cx, cy + 30, bx - p.cx - 12, 20}, ui_.theme.muted, kSmall);
+            }
+            cy += 58;
+        }
+        line(p, cy);
+        cy += 12 + ui_.label(t(Str::sndD), p.cx, cy + 12, p.cw, ui_.theme.muted, kSmall);
+        y = ui_.endPanel(p, cy) + kGap;
     }
     {
         auto p = ui_.beginPanel(makeId("set.app"), x, y, w);

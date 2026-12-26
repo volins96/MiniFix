@@ -25,12 +25,14 @@ static void json() {
 static void settings() {
     Settings s = defaultSettings();
     CHECK(s.lang == Lang::English && !s.lightTheme && s.accent == Accent::Orange);
-    CHECK(!s.panicKey && !s.profile().mouse.hotkey && !s.profile().lock.on && !s.profile().lock.resume);
+    CHECK(s.panicKey == keyboardKey(kScanF9) && !s.sounds && !s.profile().mouse.hotkey && !s.profile().lock.on && !s.profile().lock.resume);
     CHECK(!s.profile().mouse.manual && s.profile().keyboard.macros.size() == 1);
 
     s.lang = Lang::Russian;
     s.panicKey = keyboardKey(0xE053);
     s.active = 2;
+    s.sounds = true;
+    s.soundOn = "Düdük.mp3";
     Profile& p = s.profile();
     p.name = "Çiftlik \"1\"";
     p.mouse.hotkey = mouseKey(MouseX1);
@@ -51,6 +53,12 @@ static void settings() {
     CHECK(!settingsFromText("{\"minifix\":\"profile\"}", r));
     CHECK(settingsFromText("{\"minifix\":\"settings\",\"active\":99,\"language\":42}", r));
     CHECK(r.profiles.size() == 1 && r.active == 0 && r.lang == Lang::English);
+
+    // Settings of the first test version get the F9 panic key once.
+    CHECK(settingsFromText("{\"minifix\":\"settings\",\"version\":1,\"panicKey\":\"\"}", r) && r.panicKey == keyboardKey(kScanF9));
+    CHECK(settingsFromText("{\"minifix\":\"settings\",\"version\":1,\"panicKey\":\"key:66\"}", r) && r.panicKey == keyboardKey(66));
+    CHECK(settingsFromText("{\"minifix\":\"settings\",\"version\":1,\"profiles\":[{},{\"mouse\":{\"hotkey\":\"key:67\"}}]}", r) && !r.panicKey);
+    CHECK(settingsFromText("{\"minifix\":\"settings\",\"version\":2,\"panicKey\":\"\"}", r) && !r.panicKey);  // removed by the user
 }
 
 static void sharedFiles() {

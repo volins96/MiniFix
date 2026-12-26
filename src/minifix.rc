@@ -4,6 +4,8 @@
 
 IDI_APP ICON "../assets/minifix.ico"
 IDI_ACTIVE ICON "../assets/minifix-active.ico"
+IDW_ON WAVE "../assets/tool-on.wav"
+IDW_OFF WAVE "../assets/tool-off.wav"
 1 24 "minifix.manifest"
 
 1 VERSIONINFO

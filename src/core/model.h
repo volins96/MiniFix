@@ -27,6 +27,7 @@ inline Key keyboardKey(uint16_t scan) { return {Key::Keyboard, scan}; }
 inline Key mouseKey(uint16_t button) { return {Key::Mouse, button}; }
 constexpr uint16_t kScanPause = 0xE11D;
 constexpr uint16_t kScanEsc = 0x01;
+constexpr uint16_t kScanF9 = 0x43;  // the panic key until the user picks another
 
 constexpr double kMinCps = 1, kMinAutoCps = 5, kMaxCps = 100;
 
@@ -132,6 +133,8 @@ struct Settings {
     bool riskAccepted = false;
     bool trayHintShown = false;
     Key panicKey;
+    bool sounds = false;  // play a sound when a tool turns on or off
+    std::string soundOn, soundOff;  // names of the user's own sounds, empty: ours
     std::string deviceId;  // empty: every device
     std::string deviceName;
     std::string seenVersion;  // newest version the user has already been told about
