@@ -58,7 +58,8 @@ static std::wstring textOf(int id) {
     SendDlgItemMessageW(trial, id, WM_GETTEXT, ARRAYSIZE(buf), reinterpret_cast<LPARAM>(buf));
     return buf;
 }
-static void click(int id) { PostMessageW(GetDlgItem(trial, id), BM_CLICK, 0, 0); }
+// BM_CLICK is not reliable while the dialog is behind another window.
+static void click(int id) { PostMessageW(trial, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(GetDlgItem(trial, id))); }
 static bool visible(int id) { return IsWindowVisible(GetDlgItem(trial, id)); }
 
 static void toFront(HWND w) {
@@ -186,12 +187,11 @@ int wmain(int argc, wchar_t** argv) {
     check(copied.find(L"Sonuç: Çalıştı\r\n") != std::wstring::npos && copied.find(L"10 x Sol tıklama") != std::wstring::npos, "the result is complete");
 
     // Keys
-    startWith(1);
-    check(finished(15000) && back.keyDowns == 10 && back.keyUps == 10 && front.keyDowns == 0, "keys go to the back only");
+    check(startWith(1) && finished(15000) && back.keyDowns == 10 && back.keyUps == 10 && front.keyDowns == 0, "keys go to the back only");
 
     // A game that jumps to the front
     jump = true;
-    startWith(0);
+    check(startWith(0), "starts again");
     bool stopped = finished(15000);
     rest(300);
     std::printf("      stopped %d, back: %d down, %d up, in front %d\n", stopped, back.downs, back.ups, GetForegroundWindow() == backWindow);
@@ -199,10 +199,11 @@ int wmain(int argc, wchar_t** argv) {
     jump = false;
 
     // Stopping, and a minimized game
-    startWith(0);
-    waitFor([] { return back.downs == 2; }, 10000);
+    bool two = startWith(0) && waitFor([] { return back.downs == 2; }, 10000);
     click(IDC_START);
-    check(finished(2000) && back.downs == back.ups && back.downs < 4, "Durdur stops at once and releases the button");
+    stopped = finished(2000);
+    rest(700);
+    check(two && stopped && back.downs == back.ups && back.downs < 4, "Durdur stops at once and releases the button");
     ShowWindow(backWindow, SW_SHOWMINNOACTIVE);
     click(IDC_START);
     check(waitFor([] { return textOf(IDC_STATUS).find(L"Bu oyun küçültülmüş") == 0; }, 2000), "a minimized game is refused");
