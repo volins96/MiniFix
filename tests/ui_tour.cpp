@@ -462,17 +462,25 @@ int wmain(int argc, wchar_t** argv) {
     CHECK(windowIcon() == ready);
     int side = 262 + (nw - 288 + 16) / 2;
     click(side + 30, 186);  // lock on again
+    // The test computer has "Do not disturb" on, which hides messages. Turn it off in the notification center.
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+    for (POINT p : {POINT{sw - 60, sh - 24}, POINT{sw - 41, sh - 379}}) {
+        SetCursorPos(p.x, p.y);
+        Sleep(100);
+        mouse(MOUSEEVENTF_LEFTDOWN);
+        mouse(MOUSEEVENTF_LEFTUP);
+        Sleep(2000);
+    }
+    picture(L"38b-do-not-disturb", {sw - 700, 0}, {700, sh});
+    key(VK_ESCAPE);
+    Sleep(500);
     key(VK_F24);
     SetForegroundWindow(bar);
     Sleep(300);
     key(VK_F6);  // the shortcut in another window: nothing starts, but the user is told
     Sleep(500);
     CHECK(windowIcon() == ready);
-    // Look into the notification center, because the test computer does not show messages by itself.
-    SetCursorPos(GetSystemMetrics(SM_CXSCREEN) - 60, GetSystemMetrics(SM_CYSCREEN) - 24);
-    mouse(MOUSEEVENTF_LEFTDOWN);
-    mouse(MOUSEEVENTF_LEFTUP);
-    Sleep(2500);
+    Sleep(1500);
     picture(L"39-refused", {GetSystemMetrics(SM_CXSCREEN) - 700, 0}, {700, GetSystemMetrics(SM_CYSCREEN)});
     key(VK_ESCAPE);
     SetForegroundWindow(g_window);
