@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Starts the real program with empty settings, uses it with mouse and keyboard
+// and saves a picture of every page. Then checks the settings it has written.
+//   ui_tour.exe <MiniFix.exe> <output folder>
+#include "../src/platform/win.h"
+
+#include <string>
+
+#include "../src/core/model.h"
+#include "../src/platform/system.h"
+#include "check.h"
+
+using namespace mf;
+
+static HWND g_window;
+static std::wstring g_out;
+
+static void shot(const wchar_t* name) {
+    Sleep(250);
+    RECT r;
+    GetClientRect(g_window, &r);
+    POINT p{0, 0};
+    ClientToScreen(g_window, &p);
+    HDC screen = GetDC(nullptr), dc = CreateCompatibleDC(screen);
+    BITMAPINFO bi{};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), r.right, -r.bottom, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    void* bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HGDIOBJ old = SelectObject(dc, bmp);
+    BitBlt(dc, 0, 0, r.right, r.bottom, screen, p.x, p.y, SRCCOPY);
+    GdiFlush();
+    DWORD size = static_cast<DWORD>(r.right * r.bottom * 4);
+    BITMAPFILEHEADER fh{0x4D42, static_cast<DWORD>(sizeof fh + sizeof bi.bmiHeader + size), 0, 0, sizeof fh + sizeof bi.bmiHeader};
+    std::string file(reinterpret_cast<char*>(&fh), sizeof fh);
+    file.append(reinterpret_cast<char*>(&bi.bmiHeader), sizeof bi.bmiHeader);
+    file.append(static_cast<char*>(bits), size);
+    CHECK(writeFile(g_out + L"\\" + name + L".bmp", file));
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+    ReleaseDC(nullptr, screen);
+}
+
+static void mouse(DWORD flags) {
+    INPUT in{};
+    in.type = INPUT_MOUSE;
+    in.mi.dwFlags = flags;
+    SendInput(1, &in, sizeof in);
+    Sleep(60);
+}
+static void moveTo(int x, int y) {
+    int dpi = static_cast<int>(GetDpiForWindow(g_window));
+    POINT p{x * dpi / 96, y * dpi / 96};
+    ClientToScreen(g_window, &p);
+    SetCursorPos(p.x, p.y);
+    Sleep(60);
+}
+static void click(int x, int y) {
+    moveTo(x, y);
+    mouse(MOUSEEVENTF_LEFTDOWN);
+    mouse(MOUSEEVENTF_LEFTUP);
+    Sleep(100);
+}
+static void key(WORD vk, int times = 1) {
+    for (; times > 0; --times) {
+        for (DWORD up : {0u, static_cast<unsigned>(KEYEVENTF_KEYUP)}) {
+            INPUT in{};
+            in.type = INPUT_KEYBOARD;
+            in.ki.wVk = vk;
+            in.ki.wScan = static_cast<WORD>(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC));
+            in.ki.dwFlags = up;
+            SendInput(1, &in, sizeof in);
+            Sleep(40);
+        }
+    }
+}
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc < 3) return 2;
+    g_out = argv[2];
+    CreateDirectoryW(g_out.c_str(), nullptr);
+    std::wstring data = g_out + L"\\data";
+    CreateDirectoryW(data.c_str(), nullptr);
+    std::wstring settings = data + L"\\settings.json";
+    DeleteFileW(settings.c_str());
+    SetEnvironmentVariableW(L"MINIFIX_DATA", data.c_str());
+    SetEnvironmentVariableW(L"MINIFIX_OFFLINE", L"1");
+
+    DEVMODEW mode{};
+    mode.dmSize = sizeof mode;
+    mode.dmPelsWidth = 1920;
+    mode.dmPelsHeight = 1080;
+    mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
+    if (GetSystemMetrics(SM_CXSCREEN) < 1300) ChangeDisplaySettingsW(&mode, 0);
+
+    std::wstring cmd = L"\"" + std::wstring(argv[1]) + L"\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    CHECK(CreateProcessW(argv[1], cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi));
+    for (int i = 0; i < 200 && !(g_window && IsWindowVisible(g_window)); ++i, Sleep(50)) g_window = FindWindowW(L"MiniFixWindow", nullptr);
+    CHECK(g_window != nullptr);
+    if (!g_window) return testResult();
+    Sleep(800);
+    RECT rc;
+    GetClientRect(g_window, &rc);
+    int w = rc.right * 96 / static_cast<int>(GetDpiForWindow(g_window));
+    int h = rc.bottom * 96 / static_cast<int>(GetDpiForWindow(g_window));
+    std::printf("window %ld x %ld\n", rc.right, rc.bottom);
+
+    // Accept the warning with the keyboard only.
+    shot(L"01-welcome");
+    key(VK_TAB, 5);
+    key(VK_RETURN);
+    shot(L"02-mouse");
+
+    click(130, 120);
+    click(420, 222);  // shortcut
+    shot(L"03-listening");
+    key(VK_F6);
+    int right = 262 + (w - 288 + 16) / 2;
+    click(right + 280, 548);  // speed slider
+    key(VK_RIGHT, 2);
+    shot(L"04-speed");
+    click(right + 30, 186);  // window lock
+    click(w - 90, 230);      // choose a window
+    shot(L"05-windows");
+    key(VK_ESCAPE);
+    shot(L"06-lock");
+
+    click(130, 220);
+    shot(L"07-keyboard");
+    INPUT wheel{};
+    wheel.type = INPUT_MOUSE;
+    wheel.mi.dwFlags = MOUSEEVENTF_WHEEL;
+    wheel.mi.mouseData = static_cast<DWORD>(-20 * WHEEL_DELTA);
+    moveTo(262 + (w - 288) / 2, 80);
+    SendInput(1, &wheel, sizeof wheel);
+    Sleep(200);
+    click(400, h - 58);  // the record button ends 28 above the end of the page
+    key('W');
+    key(VK_SPACE);
+    shot(L"08-recording");
+    key(VK_ESCAPE);
+    shot(L"09-recorded");
+
+    click(130, 320);
+    shot(L"10-anti-afk");
+    click(214, 30);  // tools tab keeps the tool
+    click(290, 30);
+    shot(L"11-profiles");
+    click(375, 30);
+    shot(L"12-settings");
+    click(130, h - 105);
+    shot(L"13-devices");
+
+    click(130, 120);
+    click(w - 183, 30);  // language list
+    shot(L"14-language");
+    click(w - 183, 125);  // Turkish
+    click(w - 368, 30);   // bell
+    shot(L"15-turkish-bell");
+    key(VK_ESCAPE);
+    Sleep(1000);
+
+    std::string text;
+    Settings s;
+    CHECK(readFile(settings, text) && settingsFromText(text, s));
+    CHECK(s.riskAccepted);
+    CHECK(s.profile().mouse.hotkey == keyboardKey(0x40));
+    std::printf("speed %d, language %d, actions %d\n", s.profile().mouse.autoCps, static_cast<int>(s.lang), static_cast<int>(s.profile().keyboard.current().actions.size()));
+    CHECK(s.profile().mouse.autoCps > 50);
+    CHECK(s.profile().lock.on);
+    CHECK(s.profile().keyboard.current().actions.size() == 4);
+    CHECK(s.lang == Lang::Turkish);
+
+    // Closing keeps the program next to the clock.
+    PostMessageW(g_window, WM_CLOSE, 0, 0);
+    Sleep(500);
+    CHECK(!IsWindowVisible(g_window) && WaitForSingleObject(pi.hProcess, 0) == WAIT_TIMEOUT);
+    // A second start only brings the first one back.
+    PROCESS_INFORMATION second{};
+    CreateProcessW(argv[1], cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &second);
+    CHECK(WaitForSingleObject(second.hProcess, 5000) == WAIT_OBJECT_0);
+    Sleep(500);
+    CHECK(IsWindowVisible(g_window));
+
+    // What it costs while it waits next to the clock.
+    PostMessageW(g_window, WM_CLOSE, 0, 0);
+    Sleep(1000);
+    FILETIME a, b, k0, u0, k1, u1;
+    GetProcessTimes(pi.hProcess, &a, &b, &k0, &u0);
+    Sleep(5000);
+    GetProcessTimes(pi.hProcess, &a, &b, &k1, &u1);
+    std::printf("processor time while waiting for 5 s: %.1f ms\n", (k1.dwLowDateTime - k0.dwLowDateTime + u1.dwLowDateTime - u0.dwLowDateTime) / 1e4);
+    TerminateProcess(pi.hProcess, 0);
+    return testResult();
+}

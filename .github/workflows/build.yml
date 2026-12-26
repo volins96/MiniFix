@@ -1,0 +1,78 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The files people download.
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64 nsis ninja-build
+      - run: cmake -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake-mingw.cmake
+      - run: cmake --build build
+      - run: makensis -WX -DEXE="$PWD/build/MiniFix.exe" -DOUT="$PWD/build/MiniFix-Setup.exe" installer/minifix.nsi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiniFix
+          path: |
+            build/MiniFix.exe
+            build/MiniFix-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tests
+          path: build/*_t*.exe
+          retention-days: 1
+
+  # Uses exactly those files on a real Windows desktop.
+  test:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: tests\core_tests.exe
+      - run: tests\input_tests.exe
+        if: always()
+      - run: tests\ui_tour.exe MiniFix\MiniFix.exe pictures
+        if: always()
+      - name: Install and uninstall
+        if: always()
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\MiniFix"
+          $p = Start-Process MiniFix\MiniFix-Setup.exe /S -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup returned $($p.ExitCode)" }
+          if (!(Test-Path "$dir\MiniFix.exe")) { throw "not installed" }
+          $env:MINIFIX_OFFLINE = "1"
+          $app = Start-Process "$dir\MiniFix.exe" -PassThru
+          Start-Sleep 3
+          if ($app.HasExited) { throw "the installed program does not start" }
+          Start-Process "$dir\Uninstall.exe" /S -Wait
+          for ($i = 0; $i -lt 20 -and (Test-Path $dir); $i++) { Start-Sleep 1 }
+          if (Test-Path $dir) { Get-ChildItem $dir; throw "not removed" }
+          if (!$app.HasExited) { throw "the program was not closed" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          retention-days: 7
+
+  visual-studio:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build
+      - run: cmake --build build --config Release --parallel
+      - run: build\Release\core_tests.exe

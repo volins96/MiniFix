@@ -1,0 +1,31 @@
+#include <winver.h>
+#include "resource.h"
+#include "version.h"
+
+IDI_APP ICON "../assets/minifix.ico"
+IDI_ACTIVE ICON "../assets/minifix-active.ico"
+1 24 "minifix.manifest"
+
+1 VERSIONINFO
+FILEVERSION MINIFIX_VERSION_NUM
+PRODUCTVERSION MINIFIX_VERSION_NUM
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "MiniFix"
+            VALUE "ProductName", "MiniFix"
+            VALUE "FileVersion", MINIFIX_VERSION
+            VALUE "ProductVersion", MINIFIX_VERSION
+            VALUE "LegalCopyright", "Free software under the GNU GPL, version 3"
+            VALUE "OriginalFilename", "MiniFix.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
