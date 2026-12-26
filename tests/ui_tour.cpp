@@ -97,6 +97,14 @@ static void memory(HANDLE process, const char* when) {
     std::printf("memory while %s: %.1f MB private, %.1f MB working set\n", when, static_cast<double>(m.PrivateUsage) / 1048576, static_cast<double>(m.WorkingSetSize) / 1048576);
 }
 
+static void processorTime(HANDLE process, const char* when) {
+    FILETIME a, b, k0, u0, k1, u1;
+    GetProcessTimes(process, &a, &b, &k0, &u0);
+    Sleep(5000);
+    GetProcessTimes(process, &a, &b, &k1, &u1);
+    std::printf("processor time in 5 s, %s: %.1f ms\n", when, (k1.dwLowDateTime - k0.dwLowDateTime + u1.dwLowDateTime - u0.dwLowDateTime) / 1e4);
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) return 2;
     g_out = argv[2];
@@ -244,14 +252,19 @@ int wmain(int argc, wchar_t** argv) {
     Sleep(500);
     CHECK(IsWindowVisible(g_window));
 
-    // What it costs while it waits next to the clock.
+    // What it costs next to the clock, first with the tools still on, then with nothing running.
     PostMessageW(g_window, WM_CLOSE, 0, 0);
     Sleep(1000);
-    FILETIME a, b, k0, u0, k1, u1;
-    GetProcessTimes(pi.hProcess, &a, &b, &k0, &u0);
-    Sleep(5000);
-    GetProcessTimes(pi.hProcess, &a, &b, &k1, &u1);
-    std::printf("processor time while waiting for 5 s: %.1f ms\n", (k1.dwLowDateTime - k0.dwLowDateTime + u1.dwLowDateTime - u0.dwLowDateTime) / 1e4);
+    processorTime(pi.hProcess, "tools on");
+    CreateProcessW(argv[1], cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &second);
+    CHECK(WaitForSingleObject(second.hProcess, 5000) == WAIT_OBJECT_0);
+    Sleep(500);
+    GetClientRect(g_window, &rc);
+    click(rc.right * 96 / static_cast<int>(GetDpiForWindow(g_window)) - 275, 30);  // panic
+    CHECK(windowIcon() == ready);
+    PostMessageW(g_window, WM_CLOSE, 0, 0);
+    Sleep(1000);
+    processorTime(pi.hProcess, "nothing running");
     memory(pi.hProcess, "next to the clock");
     TerminateProcess(pi.hProcess, 0);
     return testResult();
