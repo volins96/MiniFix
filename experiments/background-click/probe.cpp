@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include "resource.h"
 static HWND target, cover;
 static POINT spot{100, 100};
 static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) { return DefWindowProcW(w, m, a, b); }
@@ -69,6 +70,23 @@ int wmain(int argc, wchar_t** argv) {
         for (int k = 0; k < 2; k++) { HWND w = k ? legacy : target; if (!w) continue; LPARAM s = MapVirtualKeyW('E', MAPVK_VK_TO_VSC) << 16; PostMessageW(w, WM_KEYDOWN, 'E', s | 1); rest(50); PostMessageW(w, WM_KEYUP, 'E', s | 0xC0000001); rest(300); say(k ? "key to inner" : "key to top"); }
     }
     SetWindowPos(cover, HWND_TOP, 600, 0, 300, 300, 0); rest(2000); say("uncovered again");
+    if (argc > 4) {
+        STARTUPINFOW s2{}; s2.cb = sizeof s2; PROCESS_INFORMATION p2{}; std::wstring c2 = argv[4];
+        CreateProcessW(nullptr, c2.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &s2, &p2); rest(3000);
+        HWND d = FindWindowW(nullptr, L"MiniFix arka plan denemesi");
+        SetWindowPos(d, HWND_TOP, 400, 100, 0, 0, SWP_NOSIZE);
+        auto press = [&](int id) { PostMessageW(d, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), (LPARAM)GetDlgItem(d, id)); };
+        printf("Electron target pick %ld\n", (long)SendDlgItemMessageW(d, IDC_WINDOWS, CB_SELECTSTRING, (WPARAM)-1, (LPARAM)L"Electron target"));
+        press(IDC_REFRESH); rest(300); press(IDC_SPOT); rest(500);
+        SetWindowPos(target, HWND_TOP, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+        POINT p = spot; ClientToScreen(target, &p); SetCursorPos(p.x, p.y); rest(6000);
+        wchar_t t[400] = L""; SendDlgItemMessageW(d, IDC_SPOT_TEXT, WM_GETTEXT, 400, (LPARAM)t); printf("Electron target spot %ls\n", t);
+        say("before the program"); press(IDC_START); rest(300);
+        HWND old = cover; cover = CreateWindowW(L"Cover", L"Cover", WS_POPUP | WS_VISIBLE, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), nullptr, nullptr, c.hInstance, nullptr);
+        DestroyWindow(old); SetForegroundWindow(cover); SetCursorPos(700, 100); rest(12000);
+        say("after 10 clicks by the program");
+        TerminateProcess(p2.hProcess, 0);
+    }
     PostMessageW(target, WM_CLOSE, 0, 0);
     return 0;
 }

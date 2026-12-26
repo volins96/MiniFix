@@ -147,6 +147,9 @@ int wmain(int argc, wchar_t** argv) {
     check(index != CB_ERR, "lists the game");
     if (index == CB_ERR) { TerminateProcess(pi.hProcess, 1); return 1; }
 
+    click(IDC_START);
+    check(waitFor([] { return textOf(IDC_STATUS).find(L"Önce Yeri göster") == 0; }, 2000), "asks for the spot when none is chosen");
+
     // Spot
     POINT spot{100, 60}, onScreen = spot;
     ClientToScreen(backWindow, &onScreen);
@@ -184,7 +187,7 @@ int wmain(int argc, wchar_t** argv) {
         if (HANDLE data = GetClipboardData(CF_UNICODETEXT)) copied = static_cast<const wchar_t*>(GlobalLock(data));
         CloseClipboard();
     }
-    check(copied.find(L"Sonuç: Çalıştı\r\n") != std::wstring::npos && copied.find(L"10 x Sol tıklama") != std::wstring::npos, "the result is complete");
+    check(copied.find(L"Sonuç: Çalıştı\r\n") != std::wstring::npos && copied.find(L"10 x Sol tıklama") != std::wstring::npos && copied.find(L"Yer: soldan %24") != std::wstring::npos, "the result is complete");
 
     // Keys
     check(startWith(1) && finished(15000) && back.keyDowns == 10 && back.keyUps == 10 && front.keyDowns == 0, "keys go to the back only");

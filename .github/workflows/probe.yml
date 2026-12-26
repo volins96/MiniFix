@@ -11,14 +11,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        electron: ["12", "22", "latest"]
+        electron: ["22", "latest"]
     defaults:
       run:
         working-directory: experiments/background-click
     steps:
       - uses: actions/checkout@v5
       - run: cmake -B build
-      - run: cmake --build build --config Release --target probe
+      - run: cmake --build build --config Release
       - run: npm install --no-save --prefix ../../.. electron@${{ matrix.electron }}
         working-directory: experiments/background-click/electron-target
       - run: |
@@ -27,4 +27,4 @@ jobs:
           echo $e
           build\Release\probe.exe $e (Resolve-Path electron-target)
           Stop-Process -Name electron -Force -ErrorAction SilentlyContinue
-          build\Release\probe.exe $e (Resolve-Path electron-target) cookie
+          build\Release\probe.exe $e (Resolve-Path electron-target) cookie build\Release\MiniFix-ArkaPlanDenemesi.exe

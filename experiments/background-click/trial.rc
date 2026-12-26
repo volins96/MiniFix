@@ -19,9 +19,9 @@ BEGIN
     COMBOBOX IDC_WINDOWS, 10, 60, 212, 160, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     PUSHBUTTON "Yenile", IDC_REFRESH, 228, 59, 52, 15
 
-    LTEXT "2. Tıklanacak yeri göster:", IDC_STATIC, 10, 82, 270, 10
+    LTEXT "2. Tıklanacak yeri göster (örneğin kurabiye ya da düğme):", IDC_STATIC, 10, 82, 270, 10
     PUSHBUTTON "Yeri göster", IDC_SPOT, 10, 94, 70, 15
-    LTEXT "Şu an: pencerenin ortası", IDC_SPOT_TEXT, 88, 97, 192, 10
+    LTEXT "Henüz gösterilmedi", IDC_SPOT_TEXT, 88, 97, 192, 10
 
     LTEXT "3. Ne gönderilsin?", IDC_STATIC, 10, 117, 270, 10
     COMBOBOX IDC_ACTION, 10, 129, 110, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -38,8 +38,8 @@ BEGIN
 END
 
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION 0,2,0,0
+PRODUCTVERSION 0,2,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -49,8 +49,8 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "MiniFix arka plan denemesi"
             VALUE "ProductName", "MiniFix"
-            VALUE "FileVersion", "0.1.0"
-            VALUE "ProductVersion", "0.1.0"
+            VALUE "FileVersion", "0.2.0"
+            VALUE "ProductVersion", "0.2.0"
             VALUE "LegalCopyright", "Free software under the GNU GPL, version 3"
             VALUE "OriginalFilename", "MiniFix-ArkaPlanDenemesi.exe"
         END

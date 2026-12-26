@@ -41,7 +41,8 @@ enum class Phase { Idle, Waiting, Sending };
 
 HWND dlg;
 std::vector<Target> targets;
-double spotX = 0.5, spotY = 0.5;  // share of the game's client area
+bool spotSet = false;       // the middle of a window is rarely the right place, so there is no default
+double spotX = 0, spotY = 0;  // share of the game's client area
 int spotLeft = 0;
 
 Phase phase = Phase::Idle;
@@ -76,8 +77,8 @@ void showButtons(bool answers, bool copy) {
 }
 
 void resetSpot() {
-    spotX = spotY = 0.5;
-    SetDlgItemTextW(dlg, IDC_SPOT_TEXT, L"Şu an: pencerenin ortası");
+    spotSet = false;
+    SetDlgItemTextW(dlg, IDC_SPOT_TEXT, L"Henüz gösterilmedi");
 }
 
 void fillWindows() {
@@ -162,6 +163,7 @@ void spotTick() {
     }
     spotX = (p.x + 0.5) / r.right;
     spotY = (p.y + 0.5) / r.bottom;
+    spotSet = true;
     wchar_t text[80];
     wsprintfW(text, L"Şu an: soldan %%%d, yukarıdan %%%d", static_cast<int>(spotX * 100), static_cast<int>(spotY * 100));
     SetDlgItemTextW(dlg, IDC_SPOT_TEXT, text);
@@ -277,6 +279,7 @@ void startTrial() {
     if (phase != Phase::Idle) return stop(L"Deneme durduruldu.");
     if (!chosen(target)) return;
     action = kActions[ComboBox_GetCurSel(GetDlgItem(dlg, IDC_ACTION))];
+    if (!action.key && !spotSet) return status(L"Önce Yeri göster'e bas ve fareyi oyunda tıklanacak şeyin üstünde beklet. Örneğin Cookie Clicker'da büyük kurabiyenin.");
     ticks = sent = 0;
     front = nullptr;
     note.clear();
@@ -290,8 +293,13 @@ void startTrial() {
 }
 
 void answer(const wchar_t* result) {
-    report = L"MiniFix arka plan denemesi 0.1\r\nSonuç: " + std::wstring(result) + L"\r\nArkadaki oyun: " + target.exe +
+    report = L"MiniFix arka plan denemesi 0.2\r\nSonuç: " + std::wstring(result) + L"\r\nArkadaki oyun: " + target.exe +
              L"\r\nÖndeki program: " + frontExe + L"\r\nGönderilen: " + std::to_wstring(sent) + L" x " + action.name;
+    if (!action.key) {
+        wchar_t place[80];
+        wsprintfW(place, L"\r\nYer: soldan %%%d, yukarıdan %%%d", static_cast<int>(spotX * 100), static_cast<int>(spotY * 100));
+        report += place;
+    }
     if (!note.empty()) report += L"\r\nNot: " + note;
     status(L"Teşekkürler! Sonucu kopyala ve bu programı sana gönderen kişiye yapıştır.");
     showButtons(false, true);
