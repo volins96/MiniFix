@@ -172,6 +172,20 @@ static HANDLE startWithoutRights(std::wstring cmd) {
     return pi.hProcess;
 }
 
+// The red dot on the bell.
+static bool bellIsRed(int w) {
+    bool red = false;
+    HDC dc = GetDC(nullptr);
+    for (int x = w - 340; x < w - 316; ++x) {
+        POINT p{x, 21};
+        ClientToScreen(g_window, &p);
+        COLORREF c = GetPixel(dc, p.x, p.y);
+        red |= GetRValue(c) > 180 && GetGValue(c) < 80 && GetBValue(c) < 80;
+    }
+    ReleaseDC(nullptr, dc);
+    return red;
+}
+
 // A "game" that runs as administrator while MiniFix does not.
 static void adminGame(const wchar_t* exe, const wchar_t* self) {
     WNDCLASSW wc{};
@@ -212,8 +226,26 @@ static void adminGame(const wchar_t* exe, const wchar_t* self) {
     Sleep(300);
     click(w - 90, 110);  // stop
     shot(L"29-admin-dot");
+    CHECK(bellIsRed(w));
     click(w - 336, 30);
     shot(L"30-admin-bell");
+    key(VK_ESCAPE);
+    CHECK(!bellIsRed(w));
+
+    // Without a running tool only a game that fills the screen counts: its shortcuts do not arrive.
+    for (bool full : {false, true}) {
+        PostMessageW(g_window, WM_CLOSE, 0, 0);
+        pump(500);
+        if (full) SetWindowPos(game, nullptr, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), SWP_NOZORDER | SWP_NOACTIVATE);
+        ShowWindow(game, SW_SHOW);
+        SetForegroundWindow(game);
+        pump(2500);
+        if (full) taskbar(L"31-admin-balloon");
+        ShowWindow(game, SW_HIDE);
+        PostMessageW(g_window, RegisterWindowMessageW(L"MiniFix.Show"), 0, 0);
+        Sleep(800);
+        CHECK(bellIsRed(w) == full);
+    }
     quit(process);
     DestroyWindow(game);
 }

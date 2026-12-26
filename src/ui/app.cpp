@@ -21,7 +21,7 @@ namespace mf {
 constexpr UINT kMsgEngine = WM_APP + 1, kMsgPanic = WM_APP + 2, kMsgTray = WM_APP + 3, kMsgUpdate = WM_APP + 4;
 enum Timer : UINT_PTR { kTimerApply = 1, kTimerSave, kTimerToast, kTimerStatus, kTimerUpdate, kTimerFront };
 enum TrayCommand { kTrayOpen = 1, kTrayPanic, kTrayExit };
-static UINT g_msgShow, g_msgQuit, g_msgTaskbar;
+static UINT g_msgShow, g_msgQuit, g_msgTaskbar, g_msgShell;
 
 static double nowMs() {
     LARGE_INTEGER c, f;
@@ -94,9 +94,10 @@ int App::run(HINSTANCE instance, bool startInTray) {
     applySettings();
     updateTray(true);
     afterEvent();
-    static App* self = this;
-    HWINEVENTHOOK hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
-                                         [](HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) { self->frontChanged(); }, 0, 0, WINEVENT_OUTOFCONTEXT);
+    // The messages the taskbar gets. Accessibility events (SetWinEventHook) are
+    // not sent for programs that run as administrator, but these are.
+    g_msgShell = RegisterWindowMessageW(L"SHELLHOOK");
+    RegisterShellHookWindow(window_);
     if (!startInTray || !s_.riskAccepted) showWindow();
 
     auto check = [w] {
@@ -116,7 +117,6 @@ int App::run(HINSTANCE instance, bool startInTray) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    if (hook) UnhookWinEvent(hook);
     engine_.reset();
     CloseHandle(single);
     return 0;
@@ -280,13 +280,16 @@ void App::toolsChanged() {
         toolWas_[i] = is;
         working |= st.state == RunState::Running;
     }
+    if (working) frontChanged();
     keepAwake(working);  // not while it only waits for the game
     if (on) adminGame_.clear();
     if (s_.sounds && (on || off)) testSound(on);
 }
 
 void App::frontChanged() {
+    bool was = adminFront_;
     adminFront_ = blocksInput(GetForegroundWindow());
+    if (visible_ && adminFront_ != was) refresh();
     // Wait a moment: windows can come to the front only briefly.
     if (adminFront_) SetTimer(window_, kTimerFront, 1500, nullptr);
     else KillTimer(window_, kTimerFront);
@@ -402,6 +405,10 @@ LRESULT App::onMessage(UINT m, WPARAM wp, LPARAM lp) {
     if (m == g_msgShow && m) { showWindow(); return 0; }
     if (m == g_msgQuit && m) { DestroyWindow(window_); return 0; }
     if (m == g_msgTaskbar && m) { updateTray(true); return 0; }
+    if (m == g_msgShell && m) {
+        if ((wp & 0x7FFF) == HSHELL_WINDOWACTIVATED) frontChanged();
+        return 0;
+    }
 
     switch (m) {
         case WM_NCCALCSIZE: {
@@ -601,6 +608,7 @@ LRESULT App::onMessage(UINT m, WPARAM wp, LPARAM lp) {
             n.hWnd = window_;
             n.uID = 1;
             Shell_NotifyIconW(NIM_DELETE, &n);
+            DeregisterShellHookWindow(window_);
             PostQuitMessage(0);
             return 0;
         }
