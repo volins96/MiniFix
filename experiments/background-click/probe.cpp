@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 static HWND target, cover;
+static POINT spot{100, 100};
 static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) { return DefWindowProcW(w, m, a, b); }
 static void rest(DWORD ms) {
     for (DWORD s = GetTickCount(); GetTickCount() - s < ms;) {
@@ -16,7 +17,7 @@ static BOOL CALLBACK list(HWND w, LPARAM) {
     printf("  child %ls style %lx ex %lx  %ld,%ld %ldx%ld thread %lu\n", c, GetWindowLongW(w, GWL_STYLE), GetWindowLongW(w, GWL_EXSTYLE), r.left, r.top, r.right-r.left, r.bottom-r.top, GetWindowThreadProcessId(w, nullptr)); return TRUE; }
 static void say(const char* what) { wchar_t t[400] = L""; InternalGetWindowText(target, t, 400); printf("%-34s %ls  front=%d\n", what, t, GetForegroundWindow() == cover); fflush(stdout); }
 static void clicks(HWND w, int moves, int hold, bool activate) {
-    POINT p{100, 100}; MapWindowPoints(target, w, &p, 1); LPARAM l = MAKELPARAM(p.x, p.y);
+    POINT p = spot; MapWindowPoints(target, w, &p, 1); LPARAM l = MAKELPARAM(p.x, p.y);
     (void)activate;
     for (int i = 0; i < 5; i++) {
         for (int k = 0; k < moves; k++) { PostMessageW(w, WM_MOUSEMOVE, 0, l); if (moves > 1) rest(20); }
@@ -28,22 +29,40 @@ static void clicks(HWND w, int moves, int hold, bool activate) {
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) return 2;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    std::wstring cmd = L"\"" + std::wstring(argv[1]) + L"\" \"" + argv[2] + L"\"";
+    std::wstring cmd = L"\"" + std::wstring(argv[1]) + L"\" \"" + argv[2] + L"\"" + (argc > 3 ? L" cookie" : L"");
     STARTUPINFOW si{}; si.cb = sizeof si; PROCESS_INFORMATION pi{};
     if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return 2;
     for (int i = 0; i < 60 && !target; i++) { rest(500); EnumWindows(find, 0); }
     rest(3000);
     if (!target) { puts("no window"); return 1; }
+    if (argc > 3) {
+        wchar_t t[400] = L"";
+        for (int i = 0; i < 60 && !wcsstr(t, L"ready"); i++) { rest(500); InternalGetWindowText(target, t, 400); }
+        const wchar_t* at = wcschr(t, L'@');
+        if (at) swscanf(at, L"@%ld,%ld", &spot.x, &spot.y);
+        // The page's coordinates start at the inner window.
+        printf("Electron target cookie at %ld,%ld\n", spot.x, spot.y);
+    }
     EnumChildWindows(target, list, 0);
     WNDCLASSW c{}; c.lpfnWndProc = proc; c.hInstance = GetModuleHandleW(nullptr); c.lpszClassName = L"Cover"; c.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1); RegisterClassW(&c);
     cover = CreateWindowW(L"Cover", L"Cover", WS_POPUP | WS_VISIBLE, 600, 0, 300, 300, nullptr, nullptr, c.hInstance, nullptr);
     HWND legacy = FindWindowExW(target, nullptr, L"Chrome_RenderWidgetHostHWND", nullptr);
     for (int covered = 0; covered < 2; covered++) {
         INPUT key[2]{}; key[0].type = key[1].type = INPUT_KEYBOARD; key[0].ki.wVk = key[1].ki.wVk = 0xE8; key[1].ki.dwFlags = KEYEVENTF_KEYUP; SendInput(2, key, sizeof(INPUT));
-        if (covered) SetWindowPos(cover, HWND_TOP, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), 0);
+        if (covered) {
+            HWND old = cover;
+            cover = CreateWindowW(L"Cover", L"Cover", WS_POPUP | WS_VISIBLE, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), nullptr, nullptr, c.hInstance, nullptr);
+            DestroyWindow(old);
+        }
         SetForegroundWindow(cover); SetCursorPos(700, 100); rest(4000);
         printf("-- %s\n", covered ? "fully covered" : "visible, not in front"); say("start");
         clicks(target, 1, 50, false); say("top window (version 0.1)");
+        if (argc > 3) {
+            POINT keep = spot; RECT r; GetClientRect(target, &r); spot = {r.right / 2, r.bottom / 2};
+            clicks(target, 1, 50, false); say("middle of the window"); spot = keep;
+            clicks(legacy, 1, 50, false); say("inner window");
+            continue;
+        }
         clicks(target, 0, 50, false); say("top, no move");
         clicks(target, 1, 0, false); say("top, no hold");
         if (legacy) { clicks(legacy, 1, 50, false); say("inner window"); clicks(legacy, 0, 50, false); say("inner, no move"); clicks(legacy, 1, 0, false); say("inner, no hold"); }

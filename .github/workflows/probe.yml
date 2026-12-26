@@ -1,7 +1,7 @@
 name: Probe
 on:
   push:
-    paths: [experiments/background-click/probe.cpp, .github/workflows/probe.yml]
+    paths: [experiments/background-click/probe.cpp, experiments/background-click/electron-target/**, .github/workflows/probe.yml]
 permissions:
   contents: read
 jobs:
@@ -26,3 +26,5 @@ jobs:
           if (!$e) { node (Resolve-Path ../../../node_modules/electron/install.js); $e = (Get-ChildItem ../../.. -Recurse -Filter electron.exe | Select-Object -First 1).FullName }
           echo $e
           build\Release\probe.exe $e (Resolve-Path electron-target)
+          Stop-Process -Name electron -Force -ErrorAction SilentlyContinue
+          build\Release\probe.exe $e (Resolve-Path electron-target) cookie
