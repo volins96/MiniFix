@@ -17,6 +17,7 @@ static bool jump = false;
 static int failures = 0;
 
 static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
+    if (m == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_KEYMENU) return 0;  // menu mode would swallow clicks
     if (w == backWindow || w == frontWindow) {
         Seen& s = w == backWindow ? back : front;
         switch (m) {
@@ -64,7 +65,7 @@ static void toFront(HWND w) {
     // Windows only lets the program with the latest input change the front window.
     INPUT key[2]{};
     key[0].type = key[1].type = INPUT_KEYBOARD;
-    key[0].ki.wVk = key[1].ki.wVk = VK_MENU;
+    key[0].ki.wVk = key[1].ki.wVk = 0xE8;  // means nothing to any program
     key[1].ki.dwFlags = KEYEVENTF_KEYUP;
     SendInput(2, key, sizeof(INPUT));
     SetForegroundWindow(w);
@@ -127,6 +128,14 @@ int wmain(int argc, wchar_t** argv) {
     waitFor([] { return (trial = FindWindowW(nullptr, L"MiniFix arka plan denemesi")) && IsWindowVisible(trial); }, 15000);
     check(trial != nullptr, "the program opens");
     if (!trial) return 1;
+    // Never leaves the program behind when something hangs.
+    CreateThread(nullptr, 0, [](void* process) -> DWORD {
+        Sleep(100000);
+        std::printf("FAIL  took too long\n");
+        std::fflush(stdout);
+        TerminateProcess(process, 1);
+        ExitProcess(1);
+    }, pi.hProcess, 0, nullptr);
     // Beside the two games, so that it does not cover them.
     SetWindowPos(trial, nullptr, 430, 0, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
     rest(500);

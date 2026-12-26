@@ -152,7 +152,7 @@ void spotTick() {
     EnableWindow(GetDlgItem(dlg, IDC_START), TRUE);
 
     POINT p;
-    RECT r;
+    RECT r{};
     GetCursorPos(&p);
     HWND under = GetAncestor(WindowFromPoint(p), GA_ROOT);
     bool ok = under == target.window && ScreenToClient(target.window, &p) && GetClientRect(target.window, &r) && PtInRect(&r, p);
@@ -186,7 +186,7 @@ void startSpot() {
 
 // The innermost window at the chosen spot, and the spot inside it.
 HWND windowAtSpot(LPARAM& point) {
-    RECT r;
+    RECT r{};
     GetClientRect(target.window, &r);
     POINT p{static_cast<LONG>(r.right * spotX), static_cast<LONG>(r.bottom * spotY)};
     HWND w = target.window;
@@ -255,8 +255,8 @@ void trialTick() {
 
     if (now == target.window) {
         note = L"İkinci oyun deneme sırasında öne geldi.";
-        return stop(L"İkinci oyun öne geldi, deneme " + std::to_wstring(sent) + L". " +
-                    L"gönderimde durdu. Ona sen geçmediysen oyun kendiliğinden öne atlıyor demektir. Sayı arttı mı?");
+        return stop(L"İkinci oyun öne geldi ve deneme durdu (" + std::to_wstring(sent) + L" gönderildi). " +
+                    L"Ona sen geçmediysen oyun kendiliğinden öne atlıyor demektir. Gönderilenler sayıldı mı?");
     }
 
     int step = ticks++ % kTicksPerRepeat;
@@ -269,8 +269,7 @@ void trialTick() {
         if (!release()) return sendFailed(GetLastError());
     } else if (step == 2 && sent == kRepeats) {
         MessageBeep(MB_OK);
-        stop(std::to_wstring(kRepeats) + L" kez gönderildi. İkinci oyuna bak: sayı yaklaşık " + std::to_wstring(kRepeats) +
-             L" tıklama kadar arttı mı?");
+        stop(std::to_wstring(kRepeats) + L" kez gönderildi. Şimdi ikinci oyuna bak: gönderilenler sayıldı mı?");
     }
 }
 

@@ -12,6 +12,7 @@ add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WIN
 
 if(MSVC)
   add_compile_options(/W4 /utf-8 /permissive-)
+  add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 else()
   add_compile_options(-Wall -Wextra -Os -ffunction-sections -fdata-sections)
   add_link_options(-static -s -municode -Wl,--gc-sections)
