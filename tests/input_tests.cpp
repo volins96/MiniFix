@@ -447,6 +447,7 @@ int wmain(int argc, wchar_t** argv) {
             CHECK(!engine.start(Tool::Background));  // which one?
             b.title = "MiniFixTestSecond";
             b.holdButton = false;
+            b.loop = LoopMode::Unlimited;
             apply();
             CHECK(findGame(b.exe, b.title, nullptr).window == second.s->window);
             b.title.clear();

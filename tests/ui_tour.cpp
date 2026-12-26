@@ -285,7 +285,7 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     process = start(exe);
     click(130, 420);
     click(355, 295);  // the shortcut
-    key(VK_F6);
+    key(VK_F11);
     shot(L"53-shortcut");
     auto toEnd = [&] {
         INPUT in{};
@@ -306,7 +306,13 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     pump(1500);
     CHECK(GetForegroundWindow() == game);
     picture(L"48-place", {0, 0}, {GetSystemMetrics(SM_CXSCREEN), 700});
-    pump(4500);
+    pump(3000);
+    POINT now;
+    GetCursorPos(&now);
+    wchar_t under[80] = L"";
+    GetWindowTextW(GetAncestor(WindowFromPoint(now), GA_ROOT), under, 80);
+    std::printf("mouse at %ld,%ld over \"%ls\", wanted %ld,%ld\n", now.x, now.y, under, place.x, place.y);
+    pump(1500);
     shot(L"49-place-saved");
     click(262 + half - 120, h - 161);  // add
     g_clicks = 0;
@@ -329,13 +335,15 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     Sleep(1200);
     toEnd();
     shot(L"52-answered");
+    click(783, h - 201);  // hold instead of clicking
+    shot(L"54-hold");
     quit(process);
     std::string text;
     Settings r;
     CHECK(readFile(settings, text) && settingsFromText(text, r));
     const BackgroundConfig& b = r.profile().background;
-    CHECK(b.tried == BackgroundConfig::Worked && b.steps.size() == 1);
-    CHECK(b.hotkey == keyboardKey(0x40) && r.profile().keyboard.current().hotkey == before.profile().keyboard.current().hotkey);
+    CHECK(b.tried == BackgroundConfig::Worked && b.steps.size() == 1 && b.holdButton);
+    CHECK(b.hotkey == keyboardKey(0x57) && r.profile().keyboard.current().hotkey == before.profile().keyboard.current().hotkey);
     GetClientRect(game, &rc);
     CHECK(b.steps.size() == 1 && std::abs(b.steps[0].x * rc.right - 200) < 2 && std::abs(b.steps[0].y * rc.bottom - 100) < 2);
 
