@@ -14,7 +14,7 @@ Free, open-source and lightweight gaming tools for Windows 11: mouse macro, keyb
 
 Also in the program:
 
-- **Window lock**: macros only work in the game you choose.
+- **Window lock**: macros only work in the game you choose. It is off every time MiniFix starts; your chosen game is remembered.
 - **Panic key**: stops everything at once and releases held keys.
 - **Profiles**: one for each game, with import and export.
 - **Devices**: choose which mouse or keyboard may start macros.

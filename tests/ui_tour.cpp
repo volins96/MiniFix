@@ -105,6 +105,27 @@ static void processorTime(HANDLE process, const char* when) {
     std::printf("processor time in 5 s, %s: %.1f ms\n", when, (k1.dwLowDateTime - k0.dwLowDateTime + u1.dwLowDateTime - u0.dwLowDateTime) / 1e4);
 }
 
+// Exits like the menu next to the clock does.
+static void quit(HANDLE process) {
+    PostMessageW(g_window, RegisterWindowMessageW(L"MiniFix.Quit"), 0, 0);
+    CHECK(WaitForSingleObject(process, 5000) == WAIT_OBJECT_0);
+    CloseHandle(process);
+}
+
+static HANDLE start(const wchar_t* exe) {
+    std::wstring cmd = L"\"" + std::wstring(exe) + L"\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    CHECK(CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi));
+    g_window = nullptr;
+    for (int i = 0; i < 200 && !(g_window && IsWindowVisible(g_window)); ++i, Sleep(50)) g_window = FindWindowW(L"MiniFixWindow", nullptr);
+    CHECK(g_window != nullptr);
+    Sleep(800);
+    CloseHandle(pi.hThread);
+    return pi.hProcess;
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) return 2;
     g_out = argv[2];
@@ -266,6 +287,26 @@ int wmain(int argc, wchar_t** argv) {
     Sleep(1000);
     processorTime(pi.hProcess, "nothing running");
     memory(pi.hProcess, "next to the clock");
-    TerminateProcess(pi.hProcess, 0);
+    quit(pi.hProcess);
+
+    // The window lock survives closing the window, but is off after the next start.
+    CHECK(readFile(settings, text) && settingsFromText(text, s));
+    s.profile().lock.exe = "game.exe";
+    CHECK(writeFile(settings, settingsToText(s)));
+    HANDLE process = start(argv[1]);
+    click(right + 30, 186);
+    shot(L"25-lock-on");
+    PostMessageW(g_window, WM_CLOSE, 0, 0);
+    Sleep(500);
+    CHECK(!IsWindowVisible(g_window));
+    CloseHandle(start(argv[1]));
+    quit(process);
+    CHECK(readFile(settings, text) && settingsFromText(text, s));
+    CHECK(s.profile().lock.on && s.profile().lock.exe == "game.exe");
+    process = start(argv[1]);
+    shot(L"26-lock-after-restart");
+    quit(process);
+    CHECK(readFile(settings, text) && settingsFromText(text, s));
+    CHECK(!s.profile().lock.on && s.profile().lock.exe == "game.exe");
     return testResult();
 }
