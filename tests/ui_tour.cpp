@@ -302,17 +302,14 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     click(389, h - 213);  // show the place
     POINT place{200, 100};
     ClientToScreen(game, &place);
+    pump(500);  // the game comes to the front first
     SetCursorPos(place.x, place.y);
-    pump(1500);
+    pump(1000);
+    POINT reached;
+    CHECK(GetCursorPos(&reached) && reached.x == place.x && reached.y == place.y);
     CHECK(GetForegroundWindow() == game);
     picture(L"48-place", {0, 0}, {GetSystemMetrics(SM_CXSCREEN), 700});
-    pump(3000);
-    POINT now;
-    GetCursorPos(&now);
-    wchar_t under[80] = L"";
-    GetWindowTextW(GetAncestor(WindowFromPoint(now), GA_ROOT), under, 80);
-    std::printf("mouse at %ld,%ld over \"%ls\", wanted %ld,%ld\n", now.x, now.y, under, place.x, place.y);
-    pump(1500);
+    pump(4500);
     shot(L"49-place-saved");
     click(262 + half - 120, h - 161);  // add
     g_clicks = 0;
