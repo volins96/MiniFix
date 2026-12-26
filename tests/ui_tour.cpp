@@ -200,7 +200,7 @@ int wmain(int argc, wchar_t** argv) {
     shot(L"17-two-tools");
     taskbar(L"23-taskbar-running");
     CHECK(windowIcon() != ready);  // with the green dot
-    click(w - 90, 110);            // it stays until the last tool stops
+    click(w - 90, 170);            // it stays until the last tool stops; the warning moves the button
     CHECK(windowIcon() != ready);
     click(130, 120);
     click(w - 90, 110);

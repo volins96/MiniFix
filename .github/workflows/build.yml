@@ -47,15 +47,27 @@ jobs:
         if: always()
       - run: tests\ui_tour.exe MiniFix\MiniFix.exe pictures
         if: always()
-      - name: Install and uninstall
+      - uses: actions/upload-artifact@v4
         if: always()
+        with:
+          name: pictures
+          path: pictures
+          retention-days: 7
+
+  installer:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Install and uninstall
         run: |
           $dir = "$env:LOCALAPPDATA\Programs\MiniFix"
           $p = Start-Process MiniFix\MiniFix-Setup.exe /S -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "setup returned $($p.ExitCode)" }
           if (!(Test-Path "$dir\MiniFix.exe")) { throw "not installed" }
           # Once more with the shortcut in the Start menu, which can change the taskbar button.
-          tests\ui_tour.exe "$dir\MiniFix.exe" pictures\installed
+          tests\ui_tour.exe "$dir\MiniFix.exe" pictures
           if ($LASTEXITCODE -ne 0) { throw "the installed program failed the tour" }
           $env:MINIFIX_OFFLINE = "1"
           $app = Start-Process "$dir\MiniFix.exe" -PassThru
@@ -68,7 +80,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pictures
+          name: pictures-installed
           path: pictures
           retention-days: 7
 
