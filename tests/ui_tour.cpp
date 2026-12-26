@@ -4,6 +4,8 @@
 //   ui_tour.exe <MiniFix.exe> <output folder>
 #include "../src/platform/win.h"
 
+#include <psapi.h>
+
 #include <string>
 
 #include "../src/core/model.h"
@@ -75,6 +77,13 @@ static void key(WORD vk, int times = 1) {
     }
 }
 
+static void memory(HANDLE process, const char* when) {
+    PROCESS_MEMORY_COUNTERS_EX m{};
+    m.cb = sizeof m;
+    K32GetProcessMemoryInfo(process, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&m), sizeof m);
+    std::printf("memory while %s: %.1f MB private, %.1f MB working set\n", when, static_cast<double>(m.PrivateUsage) / 1048576, static_cast<double>(m.WorkingSetSize) / 1048576);
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc < 3) return 2;
     g_out = argv[2];
@@ -119,7 +128,7 @@ int wmain(int argc, wchar_t** argv) {
     shot(L"03-listening");
     key(VK_F6);
     int right = 262 + (w - 288 + 16) / 2;
-    click(right + 280, 548);  // speed slider
+    click(right + 280, 495);  // speed slider
     key(VK_RIGHT, 2);
     shot(L"04-speed");
     click(right + 30, 186);  // window lock
@@ -158,9 +167,32 @@ int wmain(int argc, wchar_t** argv) {
     click(w - 183, 30);  // language list
     shot(L"14-language");
     click(w - 183, 125);  // Turkish
-    click(w - 368, 30);   // bell
+    click(w - 336, 30);   // bell
     shot(L"15-turkish-bell");
     key(VK_ESCAPE);
+
+    // Longest texts, light theme and the smallest window.
+    click(w - 183, 30);
+    click(w - 183, 205);  // Russian
+    click(w - 396, 30);   // sun
+    click(right + 30, 186);  // window lock off
+    click(right + 400, 390);  // manual speed
+    shot(L"16-manual-russian-light");
+    click(w - 90, 110);  // start; waits because MiniFix itself is in front
+    click(130, 220);
+    click(w - 90, 110);
+    shot(L"17-two-tools");
+    Sleep(300);
+    memory(pi.hProcess, "open");
+    SetWindowPos(g_window, nullptr, 0, 0, 960, 600, SWP_NOMOVE | SWP_NOZORDER);
+    Sleep(200);
+    shot(L"18-small-keyboard");
+    click(130, 320);
+    shot(L"19-small-anti-afk");
+    click(130, 120);
+    shot(L"20-small-mouse");
+    click(330, 30);
+    shot(L"21-small-profiles");
     Sleep(1000);
 
     std::string text;
@@ -170,9 +202,9 @@ int wmain(int argc, wchar_t** argv) {
     CHECK(s.profile().mouse.hotkey == keyboardKey(0x40));
     std::printf("speed %d, language %d, actions %d\n", s.profile().mouse.autoCps, static_cast<int>(s.lang), static_cast<int>(s.profile().keyboard.current().actions.size()));
     CHECK(s.profile().mouse.autoCps > 50);
-    CHECK(s.profile().lock.on);
+    CHECK(!s.profile().lock.on && s.profile().mouse.manual);
     CHECK(s.profile().keyboard.current().actions.size() == 4);
-    CHECK(s.lang == Lang::Turkish);
+    CHECK(s.lang == Lang::Russian && s.lightTheme);
 
     // Closing keeps the program next to the clock.
     PostMessageW(g_window, WM_CLOSE, 0, 0);
@@ -193,6 +225,7 @@ int wmain(int argc, wchar_t** argv) {
     Sleep(5000);
     GetProcessTimes(pi.hProcess, &a, &b, &k1, &u1);
     std::printf("processor time while waiting for 5 s: %.1f ms\n", (k1.dwLowDateTime - k0.dwLowDateTime + u1.dwLowDateTime - u0.dwLowDateTime) / 1e4);
+    memory(pi.hProcess, "next to the clock");
     TerminateProcess(pi.hProcess, 0);
     return testResult();
 }

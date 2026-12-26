@@ -237,12 +237,14 @@ void App::header(float w) {
     if (bell_) bellPopup(bellRect_);
 
     auto sep = [&] { r -= 7; if (ui_.drawing) gfx_.fill({r, 17, 1, 26}, ui_.theme.line); r -= 6; };
-    sep();
-    r -= 44;
-    if (ui_.iconButton(makeId("light"), {r, 8, 44, 44}, kSun, true, s_.lightTheme, 20) && !s_.lightTheme) { s_.lightTheme = true; touched(); }
-    r -= 46;
-    if (ui_.iconButton(makeId("dark"), {r, 8, 44, 44}, kMoon, true, !s_.lightTheme, 20) && s_.lightTheme) { s_.lightTheme = false; touched(); }
-    sep();
+    if (r - x > 116) {  // in a narrow window the theme is only on the settings page
+        sep();
+        r -= 44;
+        if (ui_.iconButton(makeId("light"), {r, 8, 44, 44}, kSun, true, s_.lightTheme, 20) && !s_.lightTheme) { s_.lightTheme = true; touched(); }
+        r -= 46;
+        if (ui_.iconButton(makeId("dark"), {r, 8, 44, 44}, kMoon, true, !s_.lightTheme, 20) && s_.lightTheme) { s_.lightTheme = false; touched(); }
+        sep();
+    }
 
     const std::string& name = profile().name;
     float nw = std::min({190.f, ui_.widthOf(name) + 52, r - x - 8});
@@ -502,7 +504,7 @@ float App::mousePage(float x, float y, float w) {
         auto p = ui_.beginPanel(makeId("speed"), right, y, half, minH);
         ui_.pushDisabled(m.holdButton);
         float cy = p.cy;
-        if (ui_.drawing) gfx_.text(t(Str::speed), {p.cx, cy, p.cw - 160, 46}, ui_.theme.accentText, {16, true});
+        if (ui_.drawing) gfx_.text(t(Str::speed), {p.cx, cy, p.cw - ui_.segmentsWidth({t(Str::auto_), t(Str::manual)}) - 8, 46}, ui_.theme.accentText, {16, true});
         int i = ui_.segments(makeId("speed.mode"), p.cx + p.cw, cy, p.cw, {t(Str::auto_), t(Str::manual)}, m.manual, nullptr, true, true);
         if (i >= 0) { m.manual = i == 1; touched(); }
         cy += 46 + 12;

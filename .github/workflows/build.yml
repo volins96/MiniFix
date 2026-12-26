@@ -18,7 +18,7 @@ jobs:
   package:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64 nsis ninja-build
       - run: cmake -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake-mingw.cmake
       - run: cmake --build build
@@ -72,7 +72,7 @@ jobs:
   visual-studio:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: cmake -B build
       - run: cmake --build build --config Release --parallel
       - run: build\Release\core_tests.exe
