@@ -469,10 +469,10 @@ int wmain(int argc, wchar_t** argv) {
     Sleep(500);
     CHECK(windowIcon() == ready);
     // Look into the notification center, because the test computer does not show messages by itself.
-    keybd_event(VK_LWIN, 0, 0, 0);
-    key('N');
-    keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0);
-    Sleep(2000);
+    SetCursorPos(GetSystemMetrics(SM_CXSCREEN) - 60, GetSystemMetrics(SM_CYSCREEN) - 24);
+    mouse(MOUSEEVENTF_LEFTDOWN);
+    mouse(MOUSEEVENTF_LEFTUP);
+    Sleep(2500);
     picture(L"39-refused", {GetSystemMetrics(SM_CXSCREEN) - 700, 0}, {700, GetSystemMetrics(SM_CYSCREEN)});
     key(VK_ESCAPE);
     SetForegroundWindow(g_window);

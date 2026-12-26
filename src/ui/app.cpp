@@ -389,16 +389,16 @@ void App::updateTray(bool add) {
     trayState_ = state;
     // The taskbar button shows the icon of the window.
     HICON big = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(now == RunState::Running ? IDI_ACTIVE : now == RunState::Waiting ? IDI_WAITING : IDI_APP));
-    HICON small = now == RunState::Running ? trayActive_ : now == RunState::Waiting ? trayWaiting_ : trayIdle_;
+    HICON tray = now == RunState::Running ? trayActive_ : now == RunState::Waiting ? trayWaiting_ : trayIdle_;
     SendMessageW(window_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(big));
-    SendMessageW(window_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(small));
+    SendMessageW(window_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(tray));
     NOTIFYICONDATAW n{};
     n.cbSize = sizeof n;
     n.hWnd = window_;
     n.uID = 1;
     n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
     n.uCallbackMessage = kMsgTray;
-    n.hIcon = small;
+    n.hIcon = tray;
     std::string tip = "MiniFix: " + t(now == RunState::Running ? Str::running : now == RunState::Waiting ? Str::waiting : Str::ready);
     lstrcpynW(n.szTip, wide(tip).c_str(), ARRAYSIZE(n.szTip));
     if (Shell_NotifyIconW(add ? NIM_ADD : NIM_MODIFY, &n) && add) {
