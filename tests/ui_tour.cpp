@@ -332,7 +332,7 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     Sleep(1200);
     toEnd();
     shot(L"52-answered");
-    click(783, h - 201);  // hold instead of clicking
+    click(786, h - 234);  // hold instead of clicking
     shot(L"54-hold");
     quit(process);
     std::string text;
