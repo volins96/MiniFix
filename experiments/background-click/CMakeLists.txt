@@ -27,5 +27,3 @@ endif()
 # Runs the program against two windows of its own.
 add_executable(trial_test trial_test.cpp)
 target_link_libraries(trial_test PRIVATE user32 gdi32)
-add_executable(probe probe.cpp)
-target_link_libraries(probe PRIVATE user32)
