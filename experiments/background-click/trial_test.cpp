@@ -192,7 +192,10 @@ int wmain(int argc, wchar_t** argv) {
     // A game that jumps to the front
     jump = true;
     startWith(0);
-    check(finished(15000) && back.downs == 1 && back.ups == 1, "stops when the game jumps to the front");
+    bool stopped = finished(15000);
+    rest(300);
+    std::printf("      stopped %d, back: %d down, %d up, in front %d\n", stopped, back.downs, back.ups, GetForegroundWindow() == backWindow);
+    check(stopped && back.downs == 1 && back.ups == 1, "stops when the game jumps to the front");
     jump = false;
 
     // Stopping, and a minimized game
