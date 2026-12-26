@@ -259,7 +259,9 @@ int wmain(int argc, wchar_t** argv) {
     std::wstring data = g_out + L"\\data";
     CreateDirectoryW(data.c_str(), nullptr);
     std::wstring settings = data + L"\\settings.json";
+    std::wstring backup = data + L"\\settings.backup.json";
     DeleteFileW(settings.c_str());
+    DeleteFileW(backup.c_str());
     SetEnvironmentVariableW(L"MINIFIX_DATA", data.c_str());
     SetEnvironmentVariableW(L"MINIFIX_OFFLINE", L"1");
 
@@ -448,7 +450,36 @@ int wmain(int argc, wchar_t** argv) {
     CHECK(!s.profile().lock.on && s.profile().lock.exe == "game.exe");
     for (const Profile& p : s.profiles) CHECK(!p.mouse.holdButton);
 
+    // A damaged settings file: everything comes back from the backup.
     s.lang = Lang::Turkish;
+    s.profile().name = "Kurtar beni";
+    CHECK(writeFile(settings, settingsToText(s)));
+    quit(start(argv[1]));  // makes the backup
+    for (const std::string& bad : {std::string(3000, '\0'), std::string(), text.substr(0, text.size() / 2)}) {
+        CHECK(writeFile(settings, bad));
+        process = start(argv[1]);
+        CHECK(bellIsRed(w));
+        click(w - 336, 30);
+        shot(L"32-restored");
+        CHECK(readFile(settings, text) && settingsFromText(text, s) && s.profile().name == "Kurtar beni");
+        quit(process);
+    }
+    process = start(argv[1]);
+    CHECK(!bellIsRed(w));  // told only once
+    quit(process);
+    // Both files damaged: default settings, and the user is told.
+    CHECK(writeFile(settings, "broken") && writeFile(backup, "broken"));
+    process = start(argv[1]);
+    key(VK_TAB, 5);
+    key(VK_RETURN);  // the warning of the first start
+    CHECK(bellIsRed(w));
+    click(w - 336, 30);
+    shot(L"33-reset");
+    quit(process);
+    Settings fresh;
+    CHECK(readFile(settings, text) && settingsFromText(text, fresh) && fresh.profiles.size() == 4 && fresh.panicKey == keyboardKey(kScanF9));
+    CHECK(readFile(settings + L".damaged", text) && text == "broken");
+
     CHECK(writeFile(settings, settingsToText(s)));
     adminGame(argv[1], argv[0]);
     return testResult();

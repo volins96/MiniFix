@@ -32,14 +32,24 @@ static double nowMs() {
 
 // ---- Settings -------------------------------------------------------------------
 
+// The settings are kept twice, so that a file damaged by a power cut or a bad
+// disk costs the user nothing.
+static std::wstring settingsPath() { return dataFolder() + L"\\settings.json"; }
+static std::wstring backupPath() { return dataFolder() + L"\\settings.backup.json"; }
+
 void App::loadSettings() {
-    std::wstring path = dataFolder() + L"\\settings.json";
-    std::string text;
+    std::wstring path = settingsPath();
+    std::string text, copy;
     s_ = defaultSettings();
-    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
-    if (!readFile(path, text) || !settingsFromText(text, s_)) {
-        // Keep the unreadable file so that nothing the user made is lost.
-        MoveFileExW(path.c_str(), (path + L".damaged").c_str(), MOVEFILE_REPLACE_EXISTING);
+    bool exists = GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+    bool haveCopy = readFile(backupPath(), copy);
+    if (exists && readFile(path, text) && settingsFromText(text, s_)) {
+        if (copy != text) writeFile(backupPath(), text);
+    } else {
+        // Keep the unreadable file as well.
+        if (exists) MoveFileExW(path.c_str(), (path + L".damaged").c_str(), MOVEFILE_REPLACE_EXISTING);
+        if (haveCopy && settingsFromText(copy, s_)) loadNotice_ = LoadNotice::Restored;
+        else if (exists || haveCopy) loadNotice_ = LoadNotice::Reset;
     }
     // The window lock and holding the button are off after every start. The
     // chosen game stays remembered.
@@ -48,7 +58,10 @@ void App::loadSettings() {
 
 void App::saveSettings() {
     KillTimer(window_, kTimerSave);
-    bool ok = writeFile(dataFolder() + L"\\settings.json", settingsToText(s_));
+    std::string text = settingsToText(s_);
+    // One after the other: at any moment at least one of them is complete.
+    bool ok = writeFile(settingsPath(), text);
+    if (ok) writeFile(backupPath(), text);
     if (!ok && !saveWarned_) say(t(Str::saveBad));
     saveWarned_ = !ok;
 }
@@ -99,6 +112,7 @@ int App::run(HINSTANCE instance, bool startInTray) {
     // not sent for programs that run as administrator, but these are.
     g_msgShell = RegisterWindowMessageW(L"SHELLHOOK");
     RegisterShellHookWindow(window_);
+    if (loadNotice_ != LoadNotice::None) saveSettings();
     if (!startInTray || !s_.riskAccepted) showWindow();
 
     auto check = [w] {

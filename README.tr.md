@@ -35,6 +35,7 @@ Dosyalar imzalı olmadığı için Windows ilk açılışta "bilinmeyen yayınc�
 - Makrolar MiniFix penceresinin içine asla tıklamaz. Başlat'a bas, sonra oyuna geç.
 - Oyun yönetici olarak çalışıyorsa Windows normal programlardan gelen tuşları engeller. Böyle olunca MiniFix sana haber verir. MiniFix'i de yönetici olarak başlat.
 - Bir araç çalışırken Windows kendiliğinden uyku moduna geçmez.
+- Ayarlar iki kopya olarak saklanır. Dosya bozulursa MiniFix yedeği geri yükler ve sana haber verir.
 - Pencereyi kapatınca MiniFix saatin yanında çalışmaya devam eder. Tamamen kapatmak için simgesine sağ tıkla.
 - MiniFix günde bir kez GitHub'a yeni sürüm olup olmadığını sorar. Başka bir şey göndermez, kendini güncellemez.
 

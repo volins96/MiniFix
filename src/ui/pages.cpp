@@ -238,11 +238,11 @@ void App::header(float w) {
     bellRect_ = {r, 8, 44, 44};
     if (ui_.iconButton(makeId("bell"), bellRect_, kBell, true, bell_, 20)) {
         bell_ = !bell_;
-        adminSeen_ = true;
+        adminSeen_ = loadSeen_ = true;
         if (!newVersion_.empty() && s_.seenVersion != newVersion_) { s_.seenVersion = newVersion_; touched(); }
     }
-    bool admin = !adminGame_.empty() && !adminSeen_;
-    if (ui_.drawing && (admin || (!newVersion_.empty() && s_.seenVersion != newVersion_))) gfx_.circle(r + 31, 21, 4.5f, admin ? ui_.theme.red : ui_.theme.accent);
+    bool important = (!adminGame_.empty() && !adminSeen_) || (loadNotice_ != LoadNotice::None && !loadSeen_);
+    if (ui_.drawing && (important || (!newVersion_.empty() && s_.seenVersion != newVersion_))) gfx_.circle(r + 31, 21, 4.5f, important ? ui_.theme.red : ui_.theme.accent);
     if (bell_) bellPopup(bellRect_);
 
     auto sep = [&] { r -= 7; if (ui_.drawing) gfx_.fill({r, 17, 1, 26}, ui_.theme.line); r -= 6; };
@@ -357,6 +357,12 @@ void App::bellPopup(Rect button) {
         if (!adminGame_.empty()) {
             cy += ui_.label(fill(t(Str::adminGame), adminGame_), p.cx, cy, p.cw, ui_.theme.bad, kBold) + 4;
             cy += ui_.label(t(Str::adminGameD), p.cx, cy, p.cw, ui_.theme.muted, kSmall) + 14;
+            any = true;
+        }
+        if (loadNotice_ != LoadNotice::None) {
+            bool restored = loadNotice_ == LoadNotice::Restored;
+            cy += ui_.label(t(restored ? Str::setBack : Str::setReset), p.cx, cy, p.cw, restored ? ui_.theme.ink : ui_.theme.bad, kBold) + 4;
+            cy += ui_.label(t(restored ? Str::setBackD : Str::setResetD), p.cx, cy, p.cw, ui_.theme.muted, kSmall) + 14;
             any = true;
         }
         if (!newVersion_.empty()) {

@@ -35,6 +35,7 @@ The files are not signed, so Windows may show an "unknown publisher" warning the
 - Macros never click inside the MiniFix window. Press Start, then switch to your game.
 - If a game runs as administrator, Windows blocks input from normal programs. MiniFix tells you when that happens. Start MiniFix as administrator too.
 - While a tool is working, Windows does not go to sleep by itself.
+- Settings are kept twice. If the file is damaged, MiniFix restores the backup and tells you.
 - Closing the window keeps MiniFix running next to the clock. Right-click its icon to exit.
 - Once a day MiniFix asks GitHub whether there is a new version. It sends nothing else, and it never updates itself.
 

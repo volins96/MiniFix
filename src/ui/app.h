@@ -127,6 +127,8 @@ private:
     int jobIndex_ = 0;
     std::string name_, toast_, newVersion_;
     std::string adminGame_, adminTold_;  // the game that blocks input; the last one a balloon was shown for
+    enum class LoadNotice { None, Restored, Reset } loadNotice_ = LoadNotice::None;  // the settings file was damaged
+    bool loadSeen_ = false;
     bool adminSeen_ = false, adminFront_ = false;
     int toolWas_[kToolCount]{};  // 0: off, otherwise 1 + macro id
     bool bell_ = false, visible_ = false, saveWarned_ = false, startsWithWindows_ = false;
