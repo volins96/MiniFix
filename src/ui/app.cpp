@@ -141,8 +141,6 @@ bool App::createWindow(HINSTANCE instance) {
     int w = std::min<int>(static_cast<int>(1280 * dpi / 96), a.right - a.left - 16);
     int h = std::min<int>(static_cast<int>(860 * dpi / 96), a.bottom - a.top - 16);
     SetWindowPos(window_, nullptr, a.left + (a.right - a.left - w) / 2, a.top + (a.bottom - a.top - h) / 2, w, h, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE);
-    MARGINS margins{0, 0, 1, 0};  // keeps the shadow and rounded corners of Windows 11
-    DwmExtendFrameIntoClientArea(window_, &margins);
     return true;
 }
 
