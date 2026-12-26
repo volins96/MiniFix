@@ -434,6 +434,44 @@ int wmain(int argc, wchar_t** argv) {
     HANDLE process = start(argv[1]);
     click(right + 30, 186);
     shot(L"25-lock-on");
+    ready = windowIcon();
+    click(w - 90, 110);  // start: it waits for the game
+    LRESULT waiting = windowIcon();
+    CHECK(waiting != ready);
+    shot(L"34-lock-waiting");
+    taskbar(L"35-taskbar-waiting");
+    SetWindowPos(g_window, nullptr, 0, 0, 960, 600, SWP_NOMOVE | SWP_NOZORDER);
+    shot(L"36-lock-waiting-small");
+    SetWindowPos(g_window, nullptr, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER);
+    Sleep(200);
+    RECT now;
+    GetClientRect(g_window, &now);
+    int nw = now.right * 96 / static_cast<int>(GetDpiForWindow(g_window));
+    click(nw - 230, 110);  // turn the lock off
+    shot(L"37-unlocked");
+    HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    key(VK_F24);
+    SetForegroundWindow(bar);
+    SetCursorPos(5, 5);
+    Sleep(500);
+    CHECK(windowIcon() != ready && windowIcon() != waiting);  // working: the green dot
+    taskbar(L"38-taskbar-working");
+    SetForegroundWindow(g_window);
+    Sleep(200);
+    click(nw - 90, 110);  // stop
+    CHECK(windowIcon() == ready);
+    int side = 262 + (nw - 288 + 16) / 2;
+    click(side + 30, 186);  // lock on again
+    key(VK_F24);
+    SetForegroundWindow(bar);
+    Sleep(300);
+    key(VK_F6);  // the shortcut in another window: nothing starts, but the user is told
+    Sleep(1500);
+    CHECK(windowIcon() == ready);
+    SetCursorPos(5, 5);
+    picture(L"39-refused", {GetSystemMetrics(SM_CXSCREEN) - 700, GetSystemMetrics(SM_CYSCREEN) - 400}, {700, 400});
+    SetForegroundWindow(g_window);
+    shot(L"40-refused");
     PostMessageW(g_window, WM_CLOSE, 0, 0);
     Sleep(500);
     CHECK(!IsWindowVisible(g_window));

@@ -38,6 +38,10 @@ private:
     void updateTray(bool add);
     void trayMenu();
     void balloon(const std::string& s);
+    RunState activity() const;  // of all tools together
+    void unlock();         // turns the window lock off
+    void refused(Tool tool);
+    std::string lockedGame() const;
     void toolsChanged();   // a tool turned on or off, by whatever way
     void frontChanged();   // another window came to the front
     void checkFront();     // tell the user when Windows blocks input to it
@@ -130,6 +134,8 @@ private:
     enum class LoadNotice { None, Restored, Reset } loadNotice_ = LoadNotice::None;  // the settings file was damaged
     bool loadSeen_ = false;
     bool adminSeen_ = false, adminFront_ = false;
+    int refused_ = -1;         // tool whose shortcut did nothing because of the window lock
+    ULONGLONG refusedAt_ = 0;  // last time the user was told
     int toolWas_[kToolCount]{};  // 0: off, otherwise 1 + macro id
     bool bell_ = false, visible_ = false, saveWarned_ = false, startsWithWindows_ = false;
     bool pointerOnMax_ = false, pressedOnMax_ = false;
@@ -147,7 +153,7 @@ private:
     std::vector<OpenWindow> windows_;
     std::vector<Device> devices_;
     std::vector<std::function<void()>> later_;
-    HICON trayIdle_ = nullptr, trayActive_ = nullptr;
+    HICON trayIdle_ = nullptr, trayActive_ = nullptr, trayWaiting_ = nullptr;
     int trayState_ = -1;
 };
 

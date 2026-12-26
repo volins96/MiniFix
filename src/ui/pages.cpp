@@ -76,8 +76,12 @@ std::string App::stepText(const Step& s) const {
 }
 
 std::string App::statusText(Tool tool, const ToolStatus& st) const {
-    if (st.state == RunState::Off) return t(Str::ready);
-    if (st.state == RunState::Waiting) return t(s_.profile().lock.on ? Str::waitLock : Str::waitWin);
+    const WindowLock& lock = s_.profile().lock;
+    if (st.state == RunState::Off) {
+        if (refused_ != static_cast<int>(tool) || !lock.on) return t(Str::ready);
+        return lock.exe.empty() ? t(Str::refusedNone) : fill(t(Str::refused), lockedGame());
+    }
+    if (st.state == RunState::Waiting) return lock.on ? fill(t(Str::waitLock), lockedGame()) : t(Str::waitWin);
     if (adminFront_) return t(Str::adminStatus);
     std::string x = t(Str::running);
     if (tool == Tool::Mouse) {
@@ -309,7 +313,7 @@ void App::sidebar(float h) {
             gfx_.text(t(c.name), {r.x + 8, r.y + 18, r.w - 16, 26}, ui_.theme.ink, {17, true}, Align::Center);
             std::string s = t(st == RunState::Off ? Str::off : st == RunState::Waiting ? Str::waiting : Str::running);
             float tw = ui_.widthOf(s, {13}), sx = r.x + (r.w - tw - 16) / 2;
-            Color col = st == RunState::Off ? ui_.theme.muted : ui_.theme.ok;
+            Color col = st == RunState::Off ? ui_.theme.muted : st == RunState::Waiting ? ui_.theme.warn : ui_.theme.ok;
             if (st == RunState::Running) gfx_.circle(sx + 4.5f, r.y + 58, 4.5f, col);
             else gfx_.ring(sx + 4.5f, r.y + 58, 3.75f, col, 1.5f);
             gfx_.text(s, {sx + 16, r.y + 48, tw + 2, 20}, col, {13});
@@ -402,9 +406,16 @@ float App::toolHead(Tool tool, float x, float y, float w) {
     float bw = std::max(130.f, ui_.buttonWidth(label));
     if (ui_.button(makeId("start", static_cast<int>(tool)), {x + w - bw, y + 6, bw, 44}, label, on ? ButtonKind::Danger : ButtonKind::Primary))
         startOrStop(tool);
+    // The window lock is why nothing happens: say so and offer to turn it off.
+    bool locked = profile().lock.on && (st.state == RunState::Waiting || (!on && refused_ == static_cast<int>(tool)));
+    if (locked) {
+        float lw = ui_.buttonWidth(t(Str::unlock));
+        bw += lw + 10;
+        if (ui_.button(makeId("unlock"), {x + w - bw, y + 6, lw, 44}, t(Str::unlock))) unlock();
+    }
     if (ui_.drawing) {
         gfx_.text(t(names[static_cast<int>(tool)]), {x, y, w - bw - 16, 34}, ui_.theme.ink, {28, true});
-        gfx_.text(statusText(tool, st), {x, y + 34, w - bw - 16, 22}, st.state != RunState::Running ? ui_.theme.muted : adminFront_ ? ui_.theme.warn : ui_.theme.ok, {15});
+        gfx_.text(statusText(tool, st), {x, y + 34, w - bw - 16, 22}, locked ? ui_.theme.warn : st.state != RunState::Running ? ui_.theme.muted : adminFront_ ? ui_.theme.warn : ui_.theme.ok, {15});
     }
     return y + 56 + kGap;
 }
@@ -450,8 +461,8 @@ float App::lockPanel(float x, float y, float w, float minH) {
     auto p = ui_.beginPanel(makeId("lock"), x, y, w, minH);
     WindowLock& l = profile().lock;
     if (ui_.checkbox(makeId("lock.on"), p.cx, p.cy - 4, p.cw, t(Str::lock), l.on, true, true, ui_.theme.accentText)) {
-        l.on = !l.on;
-        touched();
+        if (l.on) unlock();
+        else { l.on = true; touched(); }
     }
     float cy = p.cy + 40;
     if (!l.on) {

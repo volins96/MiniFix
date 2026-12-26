@@ -29,7 +29,8 @@ public:
     enum class Block { Nothing, Tools, Everything };
 
     // `changed` and `panicked` may be called from any thread.
-    Engine(std::function<void()> changed, std::function<void()> panicked);
+    // `refused`: a shortcut did nothing because of the window lock.
+    Engine(std::function<void()> changed, std::function<void()> panicked, std::function<void(Tool)> refused = {});
     ~Engine();
 
     // Takes over new settings. A running tool whose settings changed starts again.
@@ -61,6 +62,7 @@ private:
     std::unique_ptr<Runner> make(Tool tool, int macroId) const;
     std::string fingerprint(Tool tool, int macroId) const;
     bool shortcutAllowedHere() const;
+    void startByKey(Tool tool, int macroId);
     bool startLocked(Tool tool, int macroId);
     void stopLocked(Tool tool);
 
@@ -72,6 +74,7 @@ private:
     };
 
     std::function<void()> changed_, panicked_;
+    std::function<void(Tool)> refused_;
     mutable std::recursive_mutex mutex_;
     Profile profile_;
     std::string deviceId_;

@@ -18,7 +18,7 @@
 
 namespace mf {
 
-constexpr UINT kMsgEngine = WM_APP + 1, kMsgPanic = WM_APP + 2, kMsgTray = WM_APP + 3, kMsgUpdate = WM_APP + 4;
+constexpr UINT kMsgEngine = WM_APP + 1, kMsgPanic = WM_APP + 2, kMsgTray = WM_APP + 3, kMsgUpdate = WM_APP + 4, kMsgRefused = WM_APP + 5;
 enum Timer : UINT_PTR { kTimerApply = 1, kTimerSave, kTimerToast, kTimerStatus, kTimerUpdate, kTimerFront };
 enum TrayCommand { kTrayOpen = 1, kTrayPanic, kTrayExit };
 static UINT g_msgShow, g_msgQuit, g_msgTaskbar, g_msgShell;
@@ -104,7 +104,8 @@ int App::run(HINSTANCE instance, bool startInTray) {
         return 1;
     }
     HWND w = window_;
-    engine_ = std::make_unique<Engine>([w] { PostMessageW(w, kMsgEngine, 0, 0); }, [w] { PostMessageW(w, kMsgPanic, 0, 0); });
+    engine_ = std::make_unique<Engine>([w] { PostMessageW(w, kMsgEngine, 0, 0); }, [w] { PostMessageW(w, kMsgPanic, 0, 0); },
+                                       [w](Tool tool) { PostMessageW(w, kMsgRefused, static_cast<WPARAM>(tool), 0); });
     applySettings();
     updateTray(true);
     afterEvent();
@@ -149,6 +150,7 @@ bool App::createWindow(HINSTANCE instance) {
     int size = GetSystemMetrics(SM_CXSMICON);
     trayIdle_ = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, size, size, 0));
     trayActive_ = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_ACTIVE), IMAGE_ICON, size, size, 0));
+    trayWaiting_ = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_WAITING), IMAGE_ICON, size, size, 0));
 
     window_ = CreateWindowExW(0, wc.lpszClassName, L"MiniFix", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 860, nullptr, nullptr, instance, this);
     if (!window_) return false;
@@ -286,6 +288,37 @@ void App::balloon(const std::string& s) {
     Shell_NotifyIconW(NIM_MODIFY, &n);
 }
 
+RunState App::activity() const {
+    RunState all = RunState::Off;
+    for (int i = 0; engine_ && i < kToolCount; ++i) all = std::max(all, engine_->status(static_cast<Tool>(i)).state);
+    return all;
+}
+
+// A short name of the game the window lock belongs to.
+std::string App::lockedGame() const {
+    const WindowLock& l = s_.profile().lock;
+    return l.title.empty() || l.title.size() > 28 ? l.exe : l.title;
+}
+
+void App::unlock() {
+    profile().lock.on = false;
+    refused_ = -1;
+    refusedAt_ = 0;
+    touched();
+}
+
+void App::refused(Tool tool) {
+    refused_ = static_cast<int>(tool);
+    refresh();
+    // The shortcut may be an ordinary key, so do not tell every time.
+    ULONGLONG now = GetTickCount64();
+    if (refusedAt_ && now - refusedAt_ < 60000) return;
+    refusedAt_ = now;
+    std::string s = profile().lock.exe.empty() ? t(Str::refusedNone) : fill(t(Str::refused), lockedGame());
+    if (GetForegroundWindow() == window_) say(s);
+    else balloon(s);
+}
+
 void App::toolsChanged() {
     bool on = false, off = false, working = false;
     for (int i = 0; i < kToolCount; ++i) {
@@ -297,7 +330,10 @@ void App::toolsChanged() {
     }
     if (working) frontChanged();
     keepAwake(working);  // not while it only waits for the game
-    if (on) adminGame_.clear();
+    if (on) {
+        adminGame_.clear();
+        refused_ = -1;
+    }
     if (s_.sounds && (on || off)) testSound(on);
 }
 
@@ -346,22 +382,24 @@ void App::chooseSound(bool on) {
 }
 
 void App::updateTray(bool add) {
-    int active = engine_ ? engine_->activeCount() : 0;
-    int state = (active > 0 ? 1 : 0) + 2 * static_cast<int>(s_.lang);
+    // A green dot while a tool is working, a yellow one while it only waits for its window.
+    RunState now = activity();
+    int state = static_cast<int>(now) + 3 * static_cast<int>(s_.lang);
     if (!add && state == trayState_) return;
     trayState_ = state;
     // The taskbar button shows the icon of the window.
-    HICON big = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(active > 0 ? IDI_ACTIVE : IDI_APP));
+    HICON big = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(now == RunState::Running ? IDI_ACTIVE : now == RunState::Waiting ? IDI_WAITING : IDI_APP));
+    HICON small = now == RunState::Running ? trayActive_ : now == RunState::Waiting ? trayWaiting_ : trayIdle_;
     SendMessageW(window_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(big));
-    SendMessageW(window_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(active > 0 ? trayActive_ : trayIdle_));
+    SendMessageW(window_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(small));
     NOTIFYICONDATAW n{};
     n.cbSize = sizeof n;
     n.hWnd = window_;
     n.uID = 1;
     n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
     n.uCallbackMessage = kMsgTray;
-    n.hIcon = active > 0 ? trayActive_ : trayIdle_;
-    std::string tip = "MiniFix: " + t(active > 0 ? Str::running : Str::ready);
+    n.hIcon = small;
+    std::string tip = "MiniFix: " + t(now == RunState::Running ? Str::running : now == RunState::Waiting ? Str::waiting : Str::ready);
     lstrcpynW(n.szTip, wide(tip).c_str(), ARRAYSIZE(n.szTip));
     if (Shell_NotifyIconW(add ? NIM_ADD : NIM_MODIFY, &n) && add) {
         n.uVersion = NOTIFYICON_VERSION_4;
@@ -595,6 +633,7 @@ LRESULT App::onMessage(UINT m, WPARAM wp, LPARAM lp) {
             updateTimer();
             if (visible_) event({});
             return 0;
+        case kMsgRefused: refused(static_cast<Tool>(wp)); return 0;
         case kMsgPanic: say(t(Str::panicT)); return 0;
         case kMsgUpdate: {
             std::unique_ptr<std::string> v(reinterpret_cast<std::string*>(lp));
@@ -605,6 +644,10 @@ LRESULT App::onMessage(UINT m, WPARAM wp, LPARAM lp) {
         case kMsgTray:
             if (LOWORD(lp) == WM_CONTEXTMENU) trayMenu();
             if (LOWORD(lp) == NIN_SELECT || LOWORD(lp) == NIN_KEYSELECT) showWindow();
+            if (LOWORD(lp) == NIN_BALLOONUSERCLICK) {
+                if (refused_ >= 0) go(refused_ == 0 ? Page::Mouse : refused_ == 1 ? Page::Keyboard : Page::AntiAfk);
+                showWindow();
+            }
             return 0;
 
         case WM_CLOSE: hideToTray(); return 0;

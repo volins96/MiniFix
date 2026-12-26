@@ -158,8 +158,8 @@ int wmain(int argc, wchar_t** argv) {
     {
         Target game(self, L"MiniFixTestGame", 100), other(otherExe, L"MiniFixTestOther", 500);
         CHECK(game.s->window && other.s->window);
-        std::atomic<int> panics{0};
-        Engine engine([] {}, [&] { ++panics; });
+        std::atomic<int> panics{0}, refused{0};
+        Engine engine([] {}, [&] { ++panics; }, [&](Tool tool) { refused += tool == Tool::Mouse ? 1 : 100; });
         Profile p = emptyProfile("Test");
         Key panicKey;
         std::string device;
@@ -303,8 +303,9 @@ int wmain(int argc, wchar_t** argv) {
         other.front();
         CHECK(waitFor([&] { return off(Tool::Mouse); }, 500));
         CHECK(other.s->down[0] == 0 && game.s->down[0] == game.s->up[0] && game.s->down[0] > 0);
+        CHECK(refused == 0);
         userTap(F6);  // pressed in the other program
-        CHECK(off(Tool::Mouse));
+        CHECK(off(Tool::Mouse) && refused == 1);
         fresh();
         Sleep(300);
         CHECK(off(Tool::Mouse) && game.s->down[0] == 0);  // stays off after returning

@@ -8,9 +8,10 @@ namespace mf {
 
 using Guard = std::lock_guard<std::recursive_mutex>;
 
-Engine::Engine(std::function<void()> changed, std::function<void()> panicked)
+Engine::Engine(std::function<void()> changed, std::function<void()> panicked, std::function<void(Tool)> refused)
     : changed_(std::move(changed)),
       panicked_(std::move(panicked)),
+      refused_(std::move(refused)),
       listener_([this](Key k, bool down, const std::function<std::string()>& id) { onKey(k, down, id); }) {}
 
 Engine::~Engine() { stopAll(); }
@@ -144,6 +145,12 @@ int Engine::activeCount() const {
     return n;
 }
 
+void Engine::startByKey(Tool tool, int macroId) {
+    bool noWindow = profile_.lock.on && profile_.lock.exe.empty();
+    if (!noWindow && shortcutAllowedHere()) start(tool, macroId);
+    else if (refused_) refused_(tool);
+}
+
 // With the window lock on, a shortcut pressed in another program does nothing.
 bool Engine::shortcutAllowedHere() const {
     if (!profile_.lock.on) return true;
@@ -182,11 +189,11 @@ void Engine::onKey(Key key, bool down, const std::function<std::string()>& devic
             const Slot& s = slots_[static_cast<int>(tool)];
             bool isRunning = s.running() && s.macroId == id;
             if (b.whileHeld) {
-                if (!isRunning && shortcutAllowedHere()) start(tool, id);
+                if (!isRunning) startByKey(tool, id);
             } else if (isRunning) {
                 stop(tool);
-            } else if (shortcutAllowedHere()) {
-                start(tool, id);
+            } else {
+                startByKey(tool, id);
             }
         }
     }
