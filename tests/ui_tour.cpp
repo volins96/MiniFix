@@ -452,7 +452,7 @@ int wmain(int argc, wchar_t** argv) {
     HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr);
     key(VK_F24);
     SetForegroundWindow(bar);
-    SetCursorPos(5, 5);
+    SetCursorPos(300, GetSystemMetrics(SM_CYSCREEN) - 20);  // an empty part of the taskbar
     Sleep(500);
     CHECK(windowIcon() != ready && windowIcon() != waiting);  // working: the green dot
     taskbar(L"38-taskbar-working");
@@ -466,10 +466,15 @@ int wmain(int argc, wchar_t** argv) {
     SetForegroundWindow(bar);
     Sleep(300);
     key(VK_F6);  // the shortcut in another window: nothing starts, but the user is told
-    Sleep(1500);
+    Sleep(500);
     CHECK(windowIcon() == ready);
-    SetCursorPos(5, 5);
-    picture(L"39-refused", {GetSystemMetrics(SM_CXSCREEN) - 700, GetSystemMetrics(SM_CYSCREEN) - 400}, {700, 400});
+    // Look into the notification center, because the test computer does not show messages by itself.
+    keybd_event(VK_LWIN, 0, 0, 0);
+    key('N');
+    keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0);
+    Sleep(2000);
+    picture(L"39-refused", {GetSystemMetrics(SM_CXSCREEN) - 700, 0}, {700, GetSystemMetrics(SM_CYSCREEN)});
+    key(VK_ESCAPE);
     SetForegroundWindow(g_window);
     shot(L"40-refused");
     PostMessageW(g_window, WM_CLOSE, 0, 0);

@@ -411,13 +411,16 @@ float App::toolHead(Tool tool, float x, float y, float w) {
     if (locked) {
         float lw = ui_.buttonWidth(t(Str::unlock));
         bw += lw + 10;
-        if (ui_.button(makeId("unlock"), {x + w - bw, y + 6, lw, 44}, t(Str::unlock))) unlock();
+        Rect r{x + w - bw, y + 6, lw, 44};
+        if (ui_.button(makeId("unlock"), r, t(Str::unlock))) unlock();
+        if (ui_.drawing) gfx_.stroke(r, ui_.theme.warn, 1.5f, 8);
     }
     if (ui_.drawing) {
         gfx_.text(t(names[static_cast<int>(tool)]), {x, y, w - bw - 16, 34}, ui_.theme.ink, {28, true});
-        gfx_.text(statusText(tool, st), {x, y + 34, w - bw - 16, 22}, locked ? ui_.theme.warn : st.state != RunState::Running ? ui_.theme.muted : adminFront_ ? ui_.theme.warn : ui_.theme.ok, {15});
     }
-    return y + 56 + kGap;
+    Color c = locked ? ui_.theme.warn : st.state != RunState::Running ? ui_.theme.muted : adminFront_ ? ui_.theme.warn : ui_.theme.ok;
+    float h = ui_.label(statusText(tool, st), x, y + 34, w - bw - 16, c);
+    return y + 34 + std::max(h, 22.f) + kGap;
 }
 
 float App::hotkeyPanel(Tool tool, float x, float y, float w, float minH) {
