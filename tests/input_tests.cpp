@@ -401,7 +401,36 @@ int wmain(int argc, wchar_t** argv) {
         userTap(F8);
         CHECK(panics == 1 && off(Tool::Background) && waitFor([&] { return game.s->keyUp[W] == 3; }, 300));
 
-        std::printf("  trial\n");
+        std::printf("  holding without a break\n");
+        b.steps = {{StepType::Wait, {}, Direction::Right, 5}, {StepType::Click, mouseKey(MouseLeft), Direction::Right, 0.1, 0.5, 0.25}, {StepType::HoldKey, keyboardKey(W), Direction::Right, 0.1}};
+        b.loop = LoopMode::Count;
+        b.count = 1;
+        b.holdButton = true;
+        apply();
+        play();
+        userTap(F6);
+        CHECK(waitFor([&] { return game.s->down[0] == 1; }, 1000));
+        Sleep(1500);
+        CHECK(game.s->down[0] == 1 && game.s->up[0] == 0 && game.s->keyDown[W] == 0 && game.s->clickedAt == MAKELPARAM(150, 75));
+        CHECK(engine.status(Tool::Background).state == RunState::Running && other.s->down[0] == 0);
+        game.front();
+        CHECK(waitFor([&] { return game.s->up[0] == 1; }, 500));
+        other.front();
+        CHECK(waitFor([&] { return game.s->down[0] == 2; }, 1500));
+        userTap(F6);
+        CHECK(waitFor([&] { return off(Tool::Background) && game.s->up[0] == 2; }, 500));
+        b.steps.erase(b.steps.begin(), b.steps.begin() + 2);
+        apply();
+        play();
+        userTap(F6);
+        CHECK(waitFor([&] { return game.s->keyDown[W] == 1; }, 1000));
+        Sleep(500);
+        CHECK(game.s->keyDown[W] == 1 && game.s->keyUp[W] == 0);
+        panics = 0;
+        userTap(F8);
+        CHECK(panics == 1 && waitFor([&] { return off(Tool::Background) && game.s->keyUp[W] == 1; }, 500));
+
+        std::printf("  trial, also with holding on\n");
         b.steps = {{StepType::Wait, {}, Direction::Right, 5}, {StepType::Click, mouseKey(MouseRight), Direction::Right, 0.1, 0.5, 0.5}};
         apply();
         play();
@@ -417,6 +446,7 @@ int wmain(int argc, wchar_t** argv) {
             Target second(self, L"MiniFixTestSecond", 900);
             CHECK(!engine.start(Tool::Background));  // which one?
             b.title = "MiniFixTestSecond";
+            b.holdButton = false;
             apply();
             CHECK(findGame(b.exe, b.title, nullptr).window == second.s->window);
             b.title.clear();

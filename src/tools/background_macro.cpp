@@ -7,21 +7,27 @@
 namespace mf {
 namespace {
 
+constexpr double kLeaveMs = 300;    // a game that has just lost the focus may still let go of its keys
 constexpr double kSettleMs = 3000;  // the main game has to be in front this long before a trial
 
 class BackgroundMacro : public StepLoop {
 public:
-    BackgroundMacro(const BackgroundConfig& c, HWND game) : StepLoop(c, {}), game_(game), input_(game) {}
+    BackgroundMacro(const BackgroundConfig& c, HWND game) : StepLoop(c, {}), game_(game), holdButton_(c.holdButton), input_(game) {
+        if (const Step* s = c.firstAction()) first_ = *s;
+    }
     ~BackgroundMacro() override { stop(); }
 
 protected:
+    bool press(const Step& s) {
+        if (!wait(0)) return false;
+        if (input_.press(s.key, s.x, s.y)) return true;
+        setHint(IsWindow(game_) ? Hint::GameBlocked : Hint::GameClosed);
+        requestStop();
+        return false;
+    }
+
     void hold(const Step& s, double seconds) {
-        if (!wait(0)) return;
-        if (!input_.press(s.key, s.x, s.y)) {
-            setHint(IsWindow(game_) ? Hint::GameBlocked : Hint::GameClosed);
-            requestStop();
-            return;
-        }
+        if (!press(s)) return;
         pause(seconds);
         input_.release(s.key);
     }
@@ -31,7 +37,16 @@ protected:
         else if (s.type != StepType::Move) hold(s, s.seconds);
     }
 
+    // Without a break until the user stops it or goes to that game.
+    bool step() override {
+        if (!holdButton_) return StepLoop::step();
+        if (first_.type == StepType::Wait) return false;
+        if (wait(kLeaveMs) && press(first_)) while (wait(1000)) {}
+        return true;
+    }
+
     const HWND game_;
+    Step first_;  // the first click or key; Wait if there is none
 
 private:
     bool allowed() override {
@@ -54,6 +69,7 @@ private:
 
     void releaseAll() override { input_.releaseAll(); }
 
+    const bool holdButton_;
     WindowInput input_;
 };
 
@@ -61,15 +77,12 @@ private:
 // can see whether the game accepts it.
 class BackgroundTrial final : public BackgroundMacro {
 public:
-    BackgroundTrial(const BackgroundConfig& c, HWND game) : BackgroundMacro(c, game) {
-        if (const Step* s = c.firstAction()) first_ = *s;
-    }
+    BackgroundTrial(const BackgroundConfig& c, HWND game) : BackgroundMacro(c, game) {}
     ~BackgroundTrial() override { stop(); }
 
 private:
     bool step() override {
-        const Step* s = first_.type == StepType::Wait ? nullptr : &first_;
-        if (!s) return false;
+        if (first_.type == StepType::Wait) return false;
         for (double since = now(); now() - since < kSettleMs;) {
             if (!wait(50)) return true;
             DWORD pid = 0;
@@ -77,7 +90,7 @@ private:
             if (!pid || pid == GetCurrentProcessId()) since = now();
         }
         while (count() < kTryCount) {
-            hold(*s, std::min(s->seconds, 0.5));
+            hold(first_, std::min(first_.seconds, 0.5));
             if (interrupted()) return true;
             setCount(count() + 1);
             if (!wait(400)) return true;
@@ -85,8 +98,6 @@ private:
         setHint(Hint::TryDone);
         return false;
     }
-
-    Step first_;
 };
 
 }  // namespace

@@ -103,6 +103,7 @@ private:
     float stepsPanel(AfkConfig& f, bool background, float x, float y, float w, float minH);
     float loopPanel(AfkConfig& f, float x, float y, float w, float minH);
     float gamePanel(float x, float y, float w, float minH);
+    float backHoldPanel(float x, float y, float w, float minH);
     float tryPanel(float x, float y, float w);
     float hotkeyPanel(Tool tool, float x, float y, float w, float minH);
     float lockPanel(float x, float y, float w, float minH);

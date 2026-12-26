@@ -174,6 +174,7 @@ static Json profileJson(const Profile& p) {
     b.set("exe", p.background.exe);
     b.set("title", p.background.title);
     b.set("tried", static_cast<int>(p.background.tried));
+    b.set("holdButton", p.background.holdButton);
     j.set("background", b);
 
     Json l = Json::object();
@@ -346,6 +347,7 @@ static Profile readProfile(const Json& j) {
     readLoop(b, p.background, true);
     p.background.exe = name(b["exe"], "");
     p.background.title = name(b["title"], "");
+    p.background.holdButton = b["holdButton"].asBool(false);
     p.background.tried = choice(b["tried"], BackgroundConfig::Untried, BackgroundConfig::Failed);
 
     const Json& l = j["lock"];

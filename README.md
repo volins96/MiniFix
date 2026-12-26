@@ -11,7 +11,7 @@ Free, open-source and lightweight gaming tools for Windows 11: mouse macro, keyb
 - **Mouse macro**: clicks the left, right or middle button 5 to 100 times per second, or keeps it held down (off every time MiniFix starts). Manual mode adds exact speed, press share, varying speed and a click limit.
 - **Keyboard macro**: records keys and clicks, lets you edit every action and its delay, and plays the macro once, a set number of times, while a key is held, or until you press again.
 - **Anti-AFK**: repeats your own list of key presses, clicks, mouse moves and waits, by count, by time or without a limit.
-- **Background macro**: sends clicks and keys to a second game while you play another one. Your mouse and the game in front are not touched. It does not work in every game, so press **Try** first. The game must stay open on the screen, not minimized.
+- **Background macro**: sends clicks and keys to a second game while you play another one. It can also keep a button or key down. Your mouse and the game in front are not touched. It does not work in every game, so press **Try** first. The game must stay open on the screen, not minimized.
 
 Also in the program:
 

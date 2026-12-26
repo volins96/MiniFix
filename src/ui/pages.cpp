@@ -98,6 +98,7 @@ std::string App::statusText(Tool tool, const ToolStatus& st) const {
         if (st.hint == Hint::GameMinimized) return t(Str::backMin);
         if (st.state == RunState::Waiting) return t(Str::backFront);
         if (st.macroId == kTryRun) return st.count == 0 ? t(Str::tryGo) : t(Str::tryRun) + " " + std::to_string(st.count) + " / " + std::to_string(kTryCount);
+        if (b.holdButton) return t(Str::running) + ", " + t(Str::holding) + ", " + formatClock(st.seconds);
         return t(Str::running) + ", " + t(Str::loopN) + " " + std::to_string(st.count) + ", " + formatClock(st.seconds);
     }
     if (st.state == RunState::Off) {
@@ -995,6 +996,13 @@ float App::gamePanel(float x, float y, float w, float minH) {
     return ui_.endPanel(p, cy);
 }
 
+float App::backHoldPanel(float x, float y, float w, float minH) {
+    auto p = ui_.beginPanel(makeId("back.hold"), x, y, w, minH);
+    BackgroundConfig& b = profile().background;
+    if (ui_.checkbox(makeId("back.hold.on"), p.cx, p.cy, p.cw, t(Str::hold), b.holdButton, true, true)) { b.holdButton = !b.holdButton; touched(); }
+    return ui_.endPanel(p, p.cy + 44 + ui_.label(t(Str::backHoldD), p.cx, p.cy + 44, p.cw, ui_.theme.muted, kSmall));
+}
+
 float App::tryPanel(float x, float y, float w) {
     auto p = ui_.beginPanel(makeId("try"), x, y, w);
     BackgroundConfig& b = profile().background;
@@ -1054,8 +1062,13 @@ float App::backgroundPage(float x, float y, float w) {
         y = ui_.endPanel(p, cy + ui_.label(t(Str::backMc), p.cx, cy, p.cw, ui_.theme.ink)) + kGap;
     }
 
-    minH = std::max(ui_.naturalHeight(makeId("steps")), ui_.naturalHeight(makeId("loop")));
-    float c = stepsPanel(b, true, x, y, half, minH), d = loopPanel(b, right, y, half, minH);
+    float holdH = ui_.naturalHeight(makeId("back.hold")) + kGap;
+    minH = std::max(ui_.naturalHeight(makeId("steps")), ui_.naturalHeight(makeId("loop")) + holdH);
+    float c = stepsPanel(b, true, x, y, half, minH);
+    ui_.pushDisabled(b.holdButton);
+    float d = loopPanel(b, right, y, half, minH - holdH) + kGap;
+    ui_.popDisabled();
+    d = backHoldPanel(right, d, half, 0);
     return tryPanel(x, std::max(c, d) + kGap, w);
 }
 

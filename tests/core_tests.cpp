@@ -46,11 +46,12 @@ static void settings() {
     p.background.exe = "clicker.exe";
     p.background.title = "Clicker";
     p.background.tried = BackgroundConfig::Worked;
+    p.background.holdButton = true;
     p.background.steps = {{StepType::Wait, {}, Direction::Right, 1}, {StepType::Click, mouseKey(MouseRight), Direction::Right, 0.1, 0.25, 0.75}};
     std::string text = settingsToText(s);
     Settings r;
     CHECK(settingsFromText(text, r));
-    CHECK(settingsToText(r) == text);
+    CHECK(settingsToText(r) == text && r.profile().background.holdButton);
     CHECK(r.profile().background.firstAction()->x == 0.25 && r.profile().background.firstAction()->y == 0.75 && r.profile().afk.steps[1].x == -1);
     CHECK(r.profile().name == p.name && r.profile().mouse.manualCps == 33.5);
     CHECK(r.profile().keyboard.current().hotkey == keyboardKey(kScanPause));

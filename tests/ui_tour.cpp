@@ -284,6 +284,9 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     CHECK(writeFile(settings, settingsToText(s)));
     process = start(exe);
     click(130, 420);
+    click(355, 295);  // the shortcut
+    key(VK_F6);
+    shot(L"53-shortcut");
     auto toEnd = [&] {
         INPUT in{};
         in.type = INPUT_MOUSE;
@@ -332,6 +335,7 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     CHECK(readFile(settings, text) && settingsFromText(text, r));
     const BackgroundConfig& b = r.profile().background;
     CHECK(b.tried == BackgroundConfig::Worked && b.steps.size() == 1);
+    CHECK(b.hotkey == keyboardKey(0x40) && r.profile().keyboard.current().hotkey == before.profile().keyboard.current().hotkey);
     GetClientRect(game, &rc);
     CHECK(b.steps.size() == 1 && std::abs(b.steps[0].x * rc.right - 200) < 2 && std::abs(b.steps[0].y * rc.bottom - 100) < 2);
 
@@ -606,14 +610,14 @@ int wmain(int argc, wchar_t** argv) {
     quit(process);
     CHECK(readFile(settings, text) && settingsFromText(text, s));
     CHECK(s.profile().lock.on && s.profile().lock.exe == "game.exe");
-    for (Profile& p : s.profiles) p.mouse.holdButton = true;  // the same for holding the button
+    for (Profile& p : s.profiles) p.mouse.holdButton = p.background.holdButton = true;  // the same for holding the button
     CHECK(writeFile(settings, settingsToText(s)));
     process = start(argv[1]);
     shot(L"26-lock-after-restart");
     quit(process);
     CHECK(readFile(settings, text) && settingsFromText(text, s));
     CHECK(!s.profile().lock.on && s.profile().lock.exe == "game.exe");
-    for (const Profile& p : s.profiles) CHECK(!p.mouse.holdButton);
+    for (const Profile& p : s.profiles) CHECK(!p.mouse.holdButton && !p.background.holdButton);
 
     // A damaged settings file: everything comes back from the backup.
     s.lang = Lang::Turkish;

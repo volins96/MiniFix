@@ -11,7 +11,7 @@ Windows 11 için ücretsiz, açık kaynak ve hafif oyun araçları: mouse makros
 - **Mouse makro**: Sol, sağ veya orta tuşa saniyede 5 ile 100 arası tıklar ya da tuşu basılı tutar (MiniFix her açıldığında kapalı gelir). Manuel ayarda tam hız, basılı kalma payı, değişken hız ve tıklama sınırı var.
 - **Klavye makro**: Tuşları ve tıklamaları kaydeder. Her aksiyonu ve gecikmesini düzenleyebilirsin. Bir kez, belirli sayıda, tuş basılıyken veya tekrar basana kadar çalışır.
 - **Anti-AFK**: Kendi hazırladığın tuş, tıklama, mouse hareketi ve bekleme adımlarını tekrarlar. Tekrar sayısı, süre veya sınırsız seçilir.
-- **Arka plan makrosu**: Sen bir oyunu oynarken ikinci oyuna tıklama ve tuş gönderir. Farene ve öndeki oyuna dokunmaz. Her oyunda çalışmaz, bu yüzden önce **Dene**'ye bas. İkinci oyun ekranda açık kalmalı, küçültülmemeli.
+- **Arka plan makrosu**: Sen bir oyunu oynarken ikinci oyuna tıklama ve tuş gönderir ya da bir tuşu basılı tutar. Farene ve öndeki oyuna dokunmaz. Her oyunda çalışmaz, bu yüzden önce **Dene**'ye bas. İkinci oyun ekranda açık kalmalı, küçültülmemeli.
 
 Programda ayrıca:
 

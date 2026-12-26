@@ -123,6 +123,7 @@ struct BackgroundConfig : AfkConfig {
     std::string exe;
     std::string title;    // tells several windows of one program apart
     uint64_t window = 0;  // the chosen window, only until the program closes
+    bool holdButton = false;  // keep the first click or key down instead of repeating the steps
     Tried tried = Untried;  // what the user said after a trial in this game
 };
 

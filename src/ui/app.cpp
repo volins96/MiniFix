@@ -53,7 +53,7 @@ void App::loadSettings() {
     }
     // The window lock and holding the button are off after every start. The
     // chosen game stays remembered.
-    for (Profile& p : s_.profiles) p.lock.on = p.mouse.holdButton = false;
+    for (Profile& p : s_.profiles) p.lock.on = p.mouse.holdButton = p.background.holdButton = false;
 }
 
 void App::saveSettings() {
@@ -928,6 +928,7 @@ void App::capture(Key key) {
         if (target == Listen::Panic) s_.panicKey = key;
         else if (page_ == Page::Mouse) profile().mouse.hotkey = key;
         else if (page_ == Page::AntiAfk) profile().afk.hotkey = key;
+        else if (page_ == Page::Background) profile().background.hotkey = key;
         else macro().hotkey = key;
         applySettings();
         touched();
