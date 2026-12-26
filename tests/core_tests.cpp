@@ -63,6 +63,7 @@ static void settings() {
 
 static void sharedFiles() {
     Profile p = defaultSettings().profiles[1];
+    p.mouse.holdButton = true;
     p.lock = {true, "game.exe", "Private chat with a friend", false};
     std::string text = profileToText(p);
     CHECK(text.find("Private chat") == std::string::npos);

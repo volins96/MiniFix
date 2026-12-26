@@ -67,7 +67,6 @@ Settings defaultSettings() {
     s.profiles.push_back(emptyProfile("Default"));
 
     Profile farm = emptyProfile("Farm");
-    farm.mouse.holdButton = true;
     farm.afk.steps = {{StepType::HoldKey, keyboardKey(0x11), Direction::Right, 1},
                       {StepType::Wait, {}, Direction::Right, 5},
                       {StepType::HoldKey, keyboardKey(0x1F), Direction::Right, 1}};

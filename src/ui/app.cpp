@@ -41,8 +41,9 @@ void App::loadSettings() {
         // Keep the unreadable file so that nothing the user made is lost.
         MoveFileExW(path.c_str(), (path + L".damaged").c_str(), MOVEFILE_REPLACE_EXISTING);
     }
-    // The window lock is off after every start; the chosen game stays remembered.
-    for (Profile& p : s_.profiles) p.lock.on = false;
+    // The window lock and holding the button are off after every start. The
+    // chosen game stays remembered.
+    for (Profile& p : s_.profiles) p.lock.on = p.mouse.holdButton = false;
 }
 
 void App::saveSettings() {

@@ -439,11 +439,14 @@ int wmain(int argc, wchar_t** argv) {
     quit(process);
     CHECK(readFile(settings, text) && settingsFromText(text, s));
     CHECK(s.profile().lock.on && s.profile().lock.exe == "game.exe");
+    for (Profile& p : s.profiles) p.mouse.holdButton = true;  // the same for holding the button
+    CHECK(writeFile(settings, settingsToText(s)));
     process = start(argv[1]);
     shot(L"26-lock-after-restart");
     quit(process);
     CHECK(readFile(settings, text) && settingsFromText(text, s));
     CHECK(!s.profile().lock.on && s.profile().lock.exe == "game.exe");
+    for (const Profile& p : s.profiles) CHECK(!p.mouse.holdButton);
 
     s.lang = Lang::Turkish;
     CHECK(writeFile(settings, settingsToText(s)));
