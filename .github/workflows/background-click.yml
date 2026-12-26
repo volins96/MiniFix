@@ -1,0 +1,28 @@
+name: Background click trial
+
+on:
+  push:
+    paths: [experiments/background-click/**, .github/workflows/background-click.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: experiments/background-click
+    steps:
+      - uses: actions/checkout@v5
+      - run: cmake -B build
+      - run: cmake --build build --config Release
+      - run: build\Release\trial_test.exe build\Release\MiniFix-ArkaPlanDenemesi.exe picture.bmp
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: picture
+          path: experiments/background-click/picture.bmp
+          retention-days: 7
