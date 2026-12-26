@@ -22,8 +22,8 @@ jobs:
       - run: npm install --no-save --prefix ../../.. electron@${{ matrix.electron }}
         working-directory: experiments/background-click/electron-target
       - run: |
-          $e = (Get-ChildItem ../../.. -Recurse -Filter electron.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
-          if (!$e) { node (Resolve-Path ../../../node_modules/electron/install.js); $e = (Get-ChildItem ../../.. -Recurse -Filter electron.exe | Select-Object -First 1).FullName }
+          $e = (Get-ChildItem ../../node_modules -Recurse -Filter electron.exe -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          if (!$e) { node (Resolve-Path ../../node_modules/electron/install.js); $e = (Get-ChildItem ../../node_modules -Recurse -Filter electron.exe | Select-Object -First 1).FullName }
           echo $e
           build\Release\probe.exe $e (Resolve-Path electron-target)
           Stop-Process -Name electron -Force -ErrorAction SilentlyContinue
