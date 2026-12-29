@@ -10,6 +10,7 @@ namespace mf {
 namespace {
 
 constexpr double kLeaveMs = 300;   // a game that has just lost the focus may still let go of its keys
+constexpr double kWatchMs = 50;    // how often a held key looks whether the user left the game
 constexpr double kSettleMs = 3000;  // the main game has to be in front this long before a trial
 constexpr double kTryLongest = 3;  // seconds; a trial holds and waits like the step, but not longer
 
@@ -31,8 +32,25 @@ protected:
 
     void hold(const Step& s, double seconds) {
         if (!wait(0) || !press(s.key, s.x, s.y)) return;
-        pause(seconds);
+        lostKeys();
+        for (const double end = now() + seconds * 1000; !interrupted() && !timeIsUp();) {
+            const double left = end - now();
+            if (left <= 0) break;
+            pause(std::min(left, kWatchMs) / 1000);
+            if (!lostKeys() || end - now() < kLeaveMs * 2 || !wait(kLeaveMs)) continue;
+            release(s.key);  // the game has let go of it: press it again
+            if (!press(s.key, s.x, s.y)) return;
+        }
         release(s.key);
+    }
+
+    // A game lets go of all keys when the user goes to another window. True once after that.
+    bool lostKeys() {
+        const HWND front = GetForegroundWindow();
+        if (!front) return false;  // a switch is in progress
+        const bool was = wasFront_;
+        wasFront_ = front == game_;
+        return was && !wasFront_;
     }
 
     void run(const Step& s) override {
@@ -84,6 +102,7 @@ private:
 
     const bool waitInFront_;
     WindowInput input_;
+    bool wasFront_ = false;
     bool left_ = true;  // the user may have been in that game just now
 };
 
@@ -161,6 +180,7 @@ private:
         release(k);
         return true;
     }
+    bool lostKeys() override { return BackgroundMacro::lostKeys(); }
     void progress(int block) override {
         waitingFor_ = Hint::None;
         setCount(block);

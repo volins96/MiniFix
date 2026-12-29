@@ -112,6 +112,9 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
                 if (s.orderCount < 64) s.order[s.orderCount++] = scan;
             }
             return 0;
+        case WM_KILLFOCUS:  // as Minecraft does
+            for (auto& held : g_held) held = false;
+            return 0;
         case WM_KEYUP:
         case WM_SYSKEYUP:
             ++s.keyUp[scan];
@@ -500,6 +503,20 @@ int wmain(int argc, wchar_t** argv) {
         userTap(F6);
         CHECK(waitFor([&] { return off(Tool::Background) && game.s->up[0] == game.s->down[0]; }, 500));
 
+        std::printf("  a held key is pressed again when the game has let go of it\n");
+        b.steps = {{StepType::HoldKey, keyboardKey(W), Direction::Right, 30}};
+        apply();
+        play();
+        game.front();
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return game.s->keyDown[W] == 1; }, 1000));
+        Sleep(200);
+        other.front();
+        CHECK(waitFor([&] { return game.s->keyDown[W] == 2; }, 1000) && game.s->keyUp[W] == 1);
+        Sleep(500);
+        CHECK(game.s->keyDown[W] == 2 && other.s->keyDown[W] == 0);
+        engine.stop(Tool::Background);
+
         std::printf("  a field of 4 x 3 blocks\n");
         auto copy = [&](const wchar_t* text) {
             size_t n = (wcslen(text) + 1) * sizeof(wchar_t);
@@ -560,6 +577,30 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(engine.start(Tool::Background));
         CHECK(waitFor([&] { return off(Tool::Background); }, 30000) && engine.status(Tool::Background).hint == Hint::FieldDone);
         CHECK(game.s->cut[0] == 0);
+
+        std::printf("  the user leaves the game while the player walks\n");
+        b.columns = 1;  // one long way
+        b.rows = 12;
+        apply();
+        good = false;
+        for (int tries = 0; tries < 3 && !good; ++tries) {
+            play();
+            game.s->x = game.s->z = 0.5;
+            game.s->yaw = 180;
+            game.s->playing = 1;
+            game.front();
+            CHECK(engine.start(Tool::Background));
+            CHECK(waitFor([&] { return engine.status(Tool::Background).count >= 5; }, 15000));
+            other.front();
+            const LONG before = game.s->down[0];
+            if (!waitFor([&] { return off(Tool::Background); }, 30000)) break;
+            std::printf("  hint %d, %ld more clicks, player at %.2f %.2f\n", static_cast<int>(engine.status(Tool::Background).hint), game.s->down[0] - before, game.s->x, game.s->z);
+            good = engine.status(Tool::Background).hint == Hint::FieldDone && game.s->down[0] - before <= 11 && std::fabs(game.s->z + 10.5) < 0.5;
+        }
+        CHECK(good && other.s->down[0] == 0 && other.s->keyDown[W] == 0);
+        b.columns = 4;
+        b.rows = 3;
+        apply();
 
         std::printf("  a player who looks the wrong way, and a game without an answer\n");
         play();

@@ -136,9 +136,9 @@ class TestField : public FieldGame {
 public:
     double frame = 5, phase = 0;    // ms
     double x = 0.5, z = 0.5, yaw = 180, pitch = 90, speed = 1;
-    double shoveAt = 1e18, breakAt = 1e18, hitchAt = 1e18, hitch = 0;
-    bool copies = true, walls = false, sprinted = false;
-    int columns, rows, slot = 5, shown = 0, looks = 0;
+    double shoveAt = 1e18, breakAt = 1e18, leaveAt = 1e18, freezeAt = 1e18, hitchAt = 1e18, hitch = 0;
+    bool tells = true, copies = true, walls = false, sprinted = false;
+    int columns, rows, slot = 5, shown = 0, looks = 0, lateClicks = 0;
     std::vector<int> cut, sown;
     std::vector<char> crop;
 
@@ -150,6 +150,7 @@ public:
             double next = std::min(ms, nextFrame_);
             time_ = next;
             if (time_ >= breakAt) { breakAt = 1e18; w_ = s_ = a_ = d_ = false; queue_.clear(); return false; }
+            if (time_ >= leaveAt) { leaveAt = 1e18; lost_ = tells; w_ = s_ = a_ = d_ = false; }  // the user goes to another window
             if (time_ >= nextFrame_) doFrame();
         }
         return true;
@@ -164,6 +165,7 @@ public:
         CHECK(parsePlace(text, p));
         return true;
     }
+    bool lostKeys() override { return std::exchange(lost_, false); }
     void progress(int n) override { shown = n; }
 
     int wrong() {
@@ -177,7 +179,7 @@ private:
     void doFrame() {
         for (; tickAt() <= time_; ++ticks_) tick();
         for (auto& e : queue_) {
-            if (e.first.type == Key::Mouse) { if (e.second) ++(e.first.code == MouseLeft ? lefts_ : rights_); continue; }
+            if (e.first.type == Key::Mouse) { if (e.second) { ++(e.first.code == MouseLeft ? lefts_ : rights_); clicks_ += e.first.code == MouseLeft; } continue; }
             switch (e.first.code) {
                 case 0x11: w_ = e.second; break;
                 case 0x1F: s_ = e.second; break;
@@ -215,7 +217,9 @@ private:
         if (w_ && !wasW_) { if (ticks_ - forwardAt_ < 7) sprinted = true; forwardAt_ = ticks_; }
         wasW_ = w_;
         double f = w_ - s_, r = d_ - a_, a = f && r ? 0.0707 : 0.098, t = yaw * 3.14159265358979 / 180;
-        a *= speed;
+        a *= time_ >= freezeAt ? 0 : speed;
+        if (time_ >= freezeAt) lateClicks += clicks_;
+        clicks_ = 0;
         vx_ += a * (-f * std::sin(t) - r * std::cos(t));
         vz_ += a * (f * std::cos(t) - r * std::sin(t));
         x += vx_;
@@ -231,7 +235,8 @@ private:
 
     double time_ = 0, nextFrame_ = 1, vx_ = 0, vz_ = 0;
     long long ticks_ = 0, forwardAt_ = -100;
-    int lefts_ = 0, rights_ = 0;
+    int lefts_ = 0, rights_ = 0, clicks_ = 0;
+    bool lost_ = false;
     unsigned dice_ = 7;
     bool w_ = false, s_ = false, a_ = false, d_ = false, wasW_ = false;
     std::vector<std::pair<Key, bool>> queue_;
@@ -282,6 +287,32 @@ static void fields() {
         FieldProgress q;
         CHECK(workField(h, 9, 9, q) == FieldEnd::Done);
         CHECK(h.wrong() <= 1);
+    }
+
+    // The user goes to another window: the game lets go of the walking key.
+    // Without a word about it the next look at the place finds out.
+    for (bool tells : {true, false})
+        for (double at = 2600; at < 60000; at += 1330) {
+            TestField g(16, 16);
+            g.tells = tells;
+            g.leaveAt = at;
+            FieldProgress p;
+            CHECK(workField(g, 16, 16, p) == FieldEnd::Done && !g.wrong());
+            const int most = *std::max_element(g.cut.begin(), g.cut.end());
+            CHECK(most <= (tells ? 3 : 18));
+            CHECK(g.now() / 1000 < fieldSeconds(16, 16) * 1.05 + (tells ? 3 : 14));
+        }
+
+    // The game takes the clicks but the player does not walk any more: no endless clicking.
+    for (double at = 2600; at < 60000; at += 1330) {
+        TestField g(16, 32);
+        g.freezeAt = at;
+        FieldProgress p;
+        CHECK(workField(g, 16, 32, p) == FieldEnd::Stuck && g.lateClicks <= 20);
+        const int clicks = g.lateClicks;
+        CHECK(workField(g, 16, 32, p) == FieldEnd::Stuck && g.lateClicks == clicks);
+        g.freezeAt = 1e18;
+        CHECK(workField(g, 16, 32, p) == FieldEnd::Done && !g.wrong());
     }
 
     // Stopped in between: it goes on there, and from the start on the first block.
