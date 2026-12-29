@@ -383,9 +383,14 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
         if (lang == Lang::Turkish) shot(L"55-field");
         toEnd();
         shot(lang == Lang::Turkish ? L"56-field-end" : L"57-field-russian");
-        if (lang == Lang::Russian) quit(process);
+        if (lang == Lang::Turkish) {
+            click(595, h - 247);  // the 12th column, the 4th row
+            shot(L"58-field-resized");
+        }
+        quit(process);
     }
-    quit(process);
+    CHECK(readFile(settings, text) && settingsFromText(text, r));
+    CHECK(r.profile().background.field && r.profile().background.columns == 12 && r.profile().background.rows == 4);
     DestroyWindow(front);
     DestroyWindow(game);
 }
@@ -599,6 +604,7 @@ int wmain(int argc, wchar_t** argv) {
     SetForegroundWindow(g_window);
     Sleep(200);
     click(nw - 90, 110);  // stop
+    for (int i = 0; i < 20 && windowIcon() != ready; ++i) Sleep(100);  // the icon follows a moment later
     CHECK(windowIcon() == ready);
     int side = 262 + (nw - 288 + 16) / 2;
     click(side + 30, 186);  // lock on again
