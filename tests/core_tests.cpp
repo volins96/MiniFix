@@ -50,6 +50,7 @@ static void settings() {
     p.background.field = true;
     p.background.columns = 5;
     p.background.rows = 12;
+    p.background.sneak = keyboardKey(0x1D);
     p.background.steps = {{StepType::Wait, {}, Direction::Right, 1}, {StepType::Click, mouseKey(MouseRight), Direction::Right, 1.5, 0.25, 0.75, 1.5}};
     std::string text = settingsToText(s);
     Settings r;
@@ -93,7 +94,7 @@ static void sharedFiles() {
     CHECK(!r.mouse.hotkey);  // the left button as a shortcut would lock the user out
     CHECK(r.afk.steps.size() == 1 && r.afk.steps[0].seconds == 0.1 && r.afk.count == 1);
     CHECK(r.background.steps.size() == 1 && r.background.steps[0].x == 1 && r.background.steps[0].after == 0 && r.background.tried == BackgroundConfig::Untried);  // no click without a place, no moves
-    CHECK(!r.background.field && r.background.columns == 16 && r.background.rows == 1);
+    CHECK(!r.background.field && r.background.columns == 16 && r.background.rows == 1 && r.background.sneak == keyboardKey(0x2A));
     CHECK(r.keyboard.macros.size() == 2 && r.keyboard.macros[0].id != r.keyboard.macros[1].id);
     CHECK(r.keyboard.macros[0].actions.size() == 1 && r.keyboard.macros[0].actions[0].delay == 0);
 
@@ -130,15 +131,17 @@ static void speeds() {
 
 // Walks the plan the way Minecraft moves a sneaking player, 20 times a second.
 // Returns the number of blocks that are not harvested and planted exactly once.
-static int walkField(int columns, int rows, double phase, double x, double y, double degrees, double delay) {
-    std::vector<FieldEvent> plan = fieldPlan(columns, rows);
+static int walkField(int columns, int rows, double phase, double x, double y, double degrees, double delay, double tick) {
+    std::vector<FieldEvent> plan = fieldPlan(columns, rows, keyboardKey(0x2A));
+    unsigned dice = 1;  // Windows and the game notice every key a little late
+    for (FieldEvent& e : plan) e.ms += (dice = dice * 1103515245 + 12345) / 65536 % 30 * 0.1;
     std::vector<int> cut(static_cast<size_t>(columns * rows)), sown = cut, used(9);
     std::vector<bool> empty(cut.size());
     bool w = false, s = false, d = false, sneak = false;
     double vx = 0, vy = 0, turn = degrees * 3.14159265358979 / 180;
     int slot = 5, wrong = 0;
     size_t next = 0;
-    for (double t = phase; next < plan.size() || t < plan.back().ms + 1000; t += 50) {
+    for (double t = phase; next < plan.size() || t < plan.back().ms + 1000; t += tick) {
         for (; next < plan.size() && plan[next].ms + delay <= t; ++next) {
             const FieldEvent& e = plan[next];
             if (e.key.type == Key::Mouse) {
@@ -168,16 +171,17 @@ static int walkField(int columns, int rows, double phase, double x, double y, do
 }
 
 static void fields() {
-    const int sizes[][2] = {{1, 1}, {1, 9}, {9, 1}, {2, 2}, {9, 9}, {8, 16}, {16, 16}};
-    for (auto& z : sizes) {
-        int worst = 0;
-        for (double phase = 0; phase < 50; phase += 3.7)
-            for (double off : {-0.15, 0.0, 0.15})
-                for (double turn : {-0.5, 0.0, 0.5})
-                    for (double delay : {0.0, 40.0}) worst = std::max(worst, walkField(z[0], z[1], phase, 0.5 + off, 0.5 - off, turn, delay));
-        std::printf("  field %d x %d: %d wrong blocks at worst\n", z[0], z[1], worst);
-        CHECK(worst == 0);
-    }
+    // The clicks and the ticks of the game can stay in step for a whole field, so every size is tried.
+    for (int columns = 1; columns <= BackgroundConfig::kMaxField; ++columns)
+        for (int rows = 1; rows <= BackgroundConfig::kMaxField; ++rows) {
+            int worst = 0;
+            for (double phase = 0; phase < 50; phase += 6.3)
+                for (double off : {-0.15, 0.0, 0.15})
+                    for (double turn : {-0.5, 0.0, 0.5})
+                        for (double tick : {49.995, 50.0, 50.005}) worst = std::max(worst, walkField(columns, rows, phase, 0.5 + off, 0.5 - off, turn, 20, tick));
+            if (worst) std::printf("  field %d x %d: %d wrong blocks at worst\n", columns, rows, worst);
+            CHECK(worst == 0);
+        }
     CHECK(fieldSlots(8, 8) == 1 && fieldSlots(9, 9) == 2 && fieldSlots(16, 16) == 4);
 }
 

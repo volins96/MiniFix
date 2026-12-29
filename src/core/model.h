@@ -126,6 +126,7 @@ struct BackgroundConfig : AfkConfig {
 
     bool field = false;  // harvest and replant a field instead of repeating the steps
     int columns = 9, rows = 9;
+    Key sneak = keyboardKey(0x2A);  // left Shift, unless the player changed it in the game
 
     std::string exe;
     std::string title;    // tells several windows of one program apart

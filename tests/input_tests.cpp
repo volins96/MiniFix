@@ -427,20 +427,21 @@ int wmain(int argc, wchar_t** argv) {
         std::printf("  a field of 2 x 2 blocks\n");
         b.field = true;
         b.columns = b.rows = 2;
+        b.sneak = keyboardKey(0x1D);  // the player can have changed it
         apply();
         play();
         CHECK(engine.start(Tool::Background));
         CHECK(waitFor([&] { return off(Tool::Background); }, 9000) && engine.status(Tool::Background).hint == Hint::FieldDone);
         Sleep(50);
         CHECK(game.s->down[0] == 4 && game.s->up[0] == 4 && game.s->down[1] == 4 && game.s->up[1] == 4);
-        for (WORD k : {0x02, 0x11, 0x1F, 0x20, 0x2A}) CHECK(game.s->keyDown[k] == 1 && game.s->keyUp[k] == 1);  // 1, W, S, D, Shift
+        for (WORD k : {0x02, 0x11, 0x1F, 0x20, 0x1D}) CHECK(game.s->keyDown[k] == 1 && game.s->keyUp[k] == 1);  // 1, W, S, D, Ctrl
         CHECK(other.s->down[0] == 0 && other.s->keyDown[W] == 0 && GetForegroundWindow() == other.s->window);
         play();
         CHECK(engine.start(Tool::Background));
         CHECK(waitFor([&] { return game.s->keyDown[W] == 1; }, 2000));
         game.front();  // the way is lost
         CHECK(waitFor([&] { return off(Tool::Background); }, 500) && engine.status(Tool::Background).hint == Hint::FieldLeft);
-        CHECK(waitFor([&] { return game.s->keyUp[W] == 1 && game.s->keyUp[0x2A] == 1; }, 300));
+        CHECK(waitFor([&] { return game.s->keyUp[W] == 1 && game.s->keyUp[0x1D] == 1; }, 300));
         b.field = false;
 
         std::printf("  trial\n");

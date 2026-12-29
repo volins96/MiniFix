@@ -1083,8 +1083,12 @@ float App::fieldPanel(float x, float y, float w) {
         fx += hw + 10;
         number(makeId("field.rows"), {fx, cy, fw, 44}, b.rows, 1, most);
         cy += 44 + 10;
-        std::string info = std::to_string(b.columns * b.rows) + " " + t(Str::blockN) + ", " + t(Str::roughly) + " " + formatClock(fieldPlan(b.columns, b.rows).back().ms / 1000);
-        cy += ui_.label(info, p.cx, cy, p.cw, ui_.theme.muted, kSmall);
+        std::string info = std::to_string(b.columns * b.rows) + " " + t(Str::blockN) + ", " + t(Str::roughly) + " " + formatClock(fieldPlan(b.columns, b.rows, b.sneak).back().ms / 1000);
+        cy += ui_.label(info, p.cx, cy, p.cw, ui_.theme.muted, kSmall) + 18;
+        cy += heading(t(Str::fieldSneak), p.cx, cy, p.cw) + 10;
+        keyButton(makeId("field.sneak"), {p.cx, cy, std::min(keyButtonWidth(b.sneak, Str::setKey), p.cw), 44}, b.sneak, Listen::Sneak, Str::setKey);
+        cy += 44 + 8;
+        cy += ui_.label(t(listen_ == Listen::Sneak ? Str::listenD : Str::fieldSneakD), p.cx, cy, p.cw, ui_.theme.muted, kSmall);
         bottom = ui_.endPanel(p, cy);
     }
     auto p = ui_.beginPanel(makeId("field.how"), right, y, half, minH);
@@ -1160,7 +1164,7 @@ float App::backgroundPage(float x, float y, float w) {
 
     float sh = 0;
     int mode = ui_.segments(makeId("back.mode"), x, y, w, {t(Str::steps), t(Str::field)}, b.field, &sh);
-    if (mode >= 0) { b.field = mode == 1; touched(); }
+    if (mode >= 0) { b.field = mode == 1; listen_ = Listen::None; touched(); }
     y += sh + kGap;
     if (b.field) return fieldPanel(x, y, w);
 

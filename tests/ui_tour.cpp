@@ -384,13 +384,17 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
         toEnd();
         shot(lang == Lang::Turkish ? L"56-field-end" : L"57-field-russian");
         if (lang == Lang::Turkish) {
-            click(595, h - 247);  // the 12th column, the 4th row
+            click(595, h - 384);  // the 12th column, the 4th row
+            click(330, h - 112);  // the sneak key
+            shot(L"59-sneak-listening");
+            key(VK_CONTROL);
             shot(L"58-field-resized");
         }
         quit(process);
     }
     CHECK(readFile(settings, text) && settingsFromText(text, r));
     CHECK(r.profile().background.field && r.profile().background.columns == 12 && r.profile().background.rows == 4);
+    CHECK(r.profile().background.sneak == keyboardKey(0x1D));
     DestroyWindow(front);
     DestroyWindow(game);
 }

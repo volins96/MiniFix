@@ -115,7 +115,7 @@ private:
 // after an interruption: the player may stand anywhere by then.
 class FieldRun final : public BackgroundMacro {
 public:
-    FieldRun(const BackgroundConfig& c, HWND game) : BackgroundMacro(c, game), plan_(fieldPlan(c.columns, c.rows)) {}
+    FieldRun(const BackgroundConfig& c, HWND game) : BackgroundMacro(c, game), plan_(fieldPlan(c.columns, c.rows, c.sneak)) {}
     ~FieldRun() override { stop(); }
 
 private:

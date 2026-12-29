@@ -175,6 +175,7 @@ static Json profileJson(const Profile& p) {
     b.set("field", p.background.field);
     b.set("columns", p.background.columns);
     b.set("rows", p.background.rows);
+    b.set("sneak", keyJson(p.background.sneak));
     b.set("exe", p.background.exe);
     b.set("title", p.background.title);
     b.set("tried", static_cast<int>(p.background.tried));
@@ -352,6 +353,7 @@ static Profile readProfile(const Json& j) {
     p.background.field = b["field"].asBool(false);
     p.background.columns = integer(b["columns"], 9, 1, BackgroundConfig::kMaxField);
     p.background.rows = integer(b["rows"], 9, 1, BackgroundConfig::kMaxField);
+    if (Key k = hotkey(b["sneak"])) p.background.sneak = k;
     p.background.exe = name(b["exe"], "");
     p.background.title = name(b["title"], "");
     p.background.tried = choice(b["tried"], BackgroundConfig::Untried, BackgroundConfig::Failed);

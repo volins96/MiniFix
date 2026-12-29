@@ -17,7 +17,7 @@ struct FieldEvent {
 // The player starts on the bottom left block, looks straight down and holds the
 // seeds in slot 1. The way goes up the first column, one block to the right,
 // down the second column and so on.
-std::vector<FieldEvent> fieldPlan(int columns, int rows);
+std::vector<FieldEvent> fieldPlan(int columns, int rows, Key sneak);
 
 constexpr int kSeedsPerSlot = 64;
 inline int fieldSlots(int columns, int rows) { return (columns * rows + kSeedsPerSlot - 1) / kSeedsPerSlot; }
