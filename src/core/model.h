@@ -116,7 +116,7 @@ constexpr double kTapSeconds = 0.1;  // a short click or key press
 // Auto-Farm: repeats its steps in a window that is not in front.
 struct BackgroundConfig : AfkConfig {
     enum Tried { Untried, Worked, Disturbed, Failed };
-    static constexpr int kMaxField = 16;  // blocks; small errors add up on longer ways
+    static constexpr int kMaxField = 32;  // blocks
 
     BackgroundConfig() {
         gap = 0;  // every step has a wait of its own
@@ -126,7 +126,8 @@ struct BackgroundConfig : AfkConfig {
 
     bool field = false;  // harvest and replant a field instead of repeating the steps
     int columns = 9, rows = 9;
-    Key sneak = keyboardKey(0x2A);  // left Shift, unless the player changed it in the game
+
+    bool waitInFront = false;  // wait while the user is in this game
 
     std::string exe;
     std::string title;    // tells several windows of one program apart

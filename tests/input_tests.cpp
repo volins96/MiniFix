@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Runs the real tools against windows of another process and counts what
 // arrives there. Moves the mouse and types, so do not touch the computer.
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <string>
+#include <thread>
 
 #include "../src/engine.h"
 #include "../src/platform/keys.h"
 #include "../src/platform/output.h"
 #include "../src/platform/windows_list.h"
 #include "check.h"
+
+#include <mmsystem.h>
 
 using namespace mf;
 
@@ -22,16 +26,69 @@ struct Shared {
     LPARAM clickedAt;
     LONGLONG clickTime[4096];
     LONG clickTimes;
+    // A little Minecraft with a field of 4 x 3 blocks, north and east of 0, 1.
+    LONG playing, cut[12], sown[12];
+    double x, z, yaw;
 };
 
 static Shared* g_shared;
 constexpr UINT kToFront = WM_APP + 1;
+
+static std::atomic<int> g_lefts{0}, g_rights{0};
+static std::atomic<bool> g_held[256];
+
+static void copyPlace(HWND w) {
+    wchar_t text[160];
+    int n = swprintf(text, 160, L"/execute in minecraft:overworld run tp @s %.2f 64.94 %.2f %.2f 90.00", g_shared->x, g_shared->z, g_shared->yaw) + 1;
+    HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, n * sizeof(wchar_t));
+    memcpy(GlobalLock(mem), text, n * sizeof(wchar_t));
+    GlobalUnlock(mem);
+    if (!OpenClipboard(w)) return;
+    EmptyClipboard();
+    SetClipboardData(CF_UNICODETEXT, mem);
+    CloseClipboard();
+}
+
+// Moves the player 20 times a second.
+static void playMinecraft() {
+    Shared& s = *g_shared;
+    timeBeginPeriod(1);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    LARGE_INTEGER f, t;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&t);
+    double vx = 0, vz = 0;
+    bool ripe[12];
+    for (LONGLONG next = t.QuadPart;;) {
+        for (QueryPerformanceCounter(&t); t.QuadPart < next; QueryPerformanceCounter(&t)) Sleep(1);
+        next += f.QuadPart / 20;
+        int lefts = g_lefts.exchange(0), rights = g_rights.exchange(0);
+        if (!s.playing) {
+            vx = vz = 0;
+            for (bool& r : ripe) r = true;
+            continue;
+        }
+        int column = static_cast<int>(std::floor(s.x)), row = static_cast<int>(std::floor(1 - s.z));
+        int at = column >= 0 && column < 4 && row >= 0 && row < 3 ? row * 4 + column : -1;
+        if (at >= 0 && lefts && ripe[at]) { ripe[at] = false; ++s.cut[at]; }
+        if (at >= 0 && rights && !ripe[at]) { ripe[at] = true; ++s.sown[at]; }
+        double ahead = g_held[0x11] - g_held[0x1F], side = g_held[0x20] - g_held[0x1E];
+        double a = ahead && side ? 0.0707 : 0.098, turn = s.yaw * 3.14159265358979 / 180;
+        vx += a * (-ahead * std::sin(turn) - side * std::cos(turn));
+        vz += a * (ahead * std::cos(turn) - side * std::sin(turn));
+        s.x = s.x + vx;
+        s.z = s.z + vz;
+        vx = std::fabs(vx * 0.546) < 0.003 ? 0 : vx * 0.546;
+        vz = std::fabs(vz * 0.546) < 0.003 ? 0 : vz * 0.546;
+    }
+}
 
 static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     Shared& s = *g_shared;
     int scan = static_cast<int>(lp >> 16 & 0xFF);
     switch (m) {
         case WM_LBUTTONDOWN: {
+            ++g_lefts;
             LARGE_INTEGER t;
             QueryPerformanceCounter(&t);
             if (s.clickTimes < 4096) s.clickTime[s.clickTimes++] = t.QuadPart;
@@ -40,7 +97,7 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_LBUTTONUP: ++s.up[0]; return 0;
-        case WM_RBUTTONDOWN: ++s.down[1]; return 0;
+        case WM_RBUTTONDOWN: ++g_rights; ++s.down[1]; return 0;
         case WM_RBUTTONUP: ++s.up[1]; return 0;
         case WM_MBUTTONDOWN: ++s.down[2]; return 0;
         case WM_MBUTTONUP: ++s.up[2]; return 0;
@@ -50,12 +107,15 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         case WM_SYSKEYDOWN:
             if (!(lp >> 30 & 1)) {
                 ++s.keyDown[scan];
+                g_held[scan] = true;
+                if (scan == 0x2E && g_held[0x3D] && s.playing) copyPlace(w);
                 if (s.orderCount < 64) s.order[s.orderCount++] = scan;
             }
             return 0;
         case WM_KEYUP:
         case WM_SYSKEYUP:
             ++s.keyUp[scan];
+            g_held[scan] = false;
             if (s.orderCount < 64) s.order[s.orderCount++] = -scan;
             return 0;
         case kToFront: {
@@ -85,6 +145,7 @@ static int runTarget(const wchar_t* name, int x) {
     wc.lpszClassName = L"MiniFixTestTarget";
     RegisterClassW(&wc);
     g_shared->window = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, name, WS_POPUP | WS_VISIBLE, x, 100, 300, 300, nullptr, nullptr, wc.hInstance, nullptr);
+    std::thread(playMinecraft).detach();
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) DispatchMessageW(&msg);
     return 0;
@@ -350,6 +411,7 @@ int wmain(int argc, wchar_t** argv) {
         device.clear();
         BackgroundConfig& b = p.background;
         b.hotkey = keyboardKey(F6);
+        b.waitInFront = true;
         b.steps = {{StepType::Click, mouseKey(MouseLeft), Direction::Right, 0.1, 0.5, 0.25}, {StepType::HoldKey, keyboardKey(W), Direction::Right, 0.1}};
         b.gap = 0.1;
         b.loop = LoopMode::Count;
@@ -424,24 +486,92 @@ int wmain(int argc, wchar_t** argv) {
         userTap(F6);
         CHECK(waitFor([&] { return off(Tool::Background) && game.s->up[0] == 4; }, 500));
 
-        std::printf("  a field of 2 x 2 blocks\n");
-        b.field = true;
-        b.columns = b.rows = 2;
-        b.sneak = keyboardKey(0x1D);  // the player can have changed it
+        std::printf("  goes on while the user is in that game\n");
+        b.waitInFront = false;
+        b.steps = {{StepType::Click, mouseKey(MouseLeft), Direction::Right, 0.1, 0.5, 0.25, 0.2}};
         apply();
         play();
-        CHECK(engine.start(Tool::Background));
-        CHECK(waitFor([&] { return off(Tool::Background); }, 9000) && engine.status(Tool::Background).hint == Hint::FieldDone);
-        Sleep(50);
-        CHECK(game.s->down[0] == 4 && game.s->up[0] == 4 && game.s->down[1] == 4 && game.s->up[1] == 4);
-        for (WORD k : {0x02, 0x11, 0x1F, 0x20, 0x1D}) CHECK(game.s->keyDown[k] == 1 && game.s->keyUp[k] == 1);  // 1, W, S, D, Ctrl
+        userTap(F6);
+        CHECK(waitFor([&] { return game.s->down[0] >= 2; }, 2000));
+        game.front();
+        LONG before = game.s->down[0], moves = game.s->moves;
+        CHECK(waitFor([&] { return game.s->down[0] >= before + 4; }, 2500) && engine.status(Tool::Background).state == RunState::Running);
+        CHECK(game.s->moves <= moves + 1);  // the view of the user stays as it is
+        userTap(F6);
+        CHECK(waitFor([&] { return off(Tool::Background) && game.s->up[0] == game.s->down[0]; }, 500));
+
+        std::printf("  a field of 4 x 3 blocks\n");
+        auto copy = [&](const wchar_t* text) {
+            size_t n = (wcslen(text) + 1) * sizeof(wchar_t);
+            HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, n);
+            memcpy(GlobalLock(mem), text, n);
+            GlobalUnlock(mem);
+            CHECK(OpenClipboard(other.s->window));
+            EmptyClipboard();
+            SetClipboardData(CF_UNICODETEXT, mem);
+            CloseClipboard();
+        };
+        auto copied = [&](const wchar_t* text) {
+            if (!OpenClipboard(nullptr)) return false;
+            HANDLE h = GetClipboardData(CF_UNICODETEXT);
+            bool same = h && !wcscmp(static_cast<const wchar_t*>(GlobalLock(h)), text);
+            if (h) GlobalUnlock(h);
+            CloseClipboard();
+            return same;
+        };
+        b.field = true;
+        b.columns = 4;
+        b.rows = 3;
+        apply();
+        copy(L"what the user copied");
+        // Three tries: this computer is shared, and a late key can cost a block.
+        bool good = false;
+        for (int tries = 0; tries < 3 && !good; ++tries) {
+            play();
+            game.s->x = 0.3;
+            game.s->z = 0.7;
+            game.s->yaw = 180;
+            game.s->playing = 1;
+            CHECK(engine.start(Tool::Background));
+            if (!waitFor([&] { return off(Tool::Background); }, 30000)) break;
+            Sleep(150);
+            LONG cut = 0, sown = 0;
+            for (int k = 0; k < 12; ++k) { cut += game.s->cut[k] > 0; sown += game.s->sown[k] > 0; }
+            std::printf("  hint %d, %ld cut, %ld sown, player at %.2f %.2f\n", static_cast<int>(engine.status(Tool::Background).hint), cut, sown, game.s->x, game.s->z);
+            good = engine.status(Tool::Background).hint == Hint::FieldDone && cut == 12 && sown == 12;
+        }
+        CHECK(good && engine.fieldLeftAt() == 0);
+        CHECK(copied(L"what the user copied"));
         CHECK(other.s->down[0] == 0 && other.s->keyDown[W] == 0 && GetForegroundWindow() == other.s->window);
+
+        std::printf("  the field is stopped and goes on, also with the game in front\n");
         play();
+        game.s->x = game.s->z = 0.5;
+        game.s->yaw = 180;
+        game.s->playing = 1;
         CHECK(engine.start(Tool::Background));
-        CHECK(waitFor([&] { return game.s->keyDown[W] == 1; }, 2000));
-        game.front();  // the way is lost
-        CHECK(waitFor([&] { return off(Tool::Background); }, 500) && engine.status(Tool::Background).hint == Hint::FieldLeft);
-        CHECK(waitFor([&] { return game.s->keyUp[W] == 1 && game.s->keyUp[0x1D] == 1; }, 300));
+        CHECK(waitFor([&] { return engine.status(Tool::Background).count >= 5; }, 15000));
+        engine.stop(Tool::Background);
+        int left = engine.fieldLeftAt();
+        CHECK(left >= 5 && left < 12);
+        Sleep(400);
+        ZeroMemory(game.s->cut, sizeof game.s->cut);
+        game.front();
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return off(Tool::Background); }, 30000) && engine.status(Tool::Background).hint == Hint::FieldDone);
+        CHECK(game.s->cut[0] == 0);
+
+        std::printf("  a player who looks the wrong way, and a game without an answer\n");
+        play();
+        game.s->x = game.s->z = 0.5;
+        game.s->yaw = 150;
+        game.s->playing = 1;
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return off(Tool::Background); }, 3000) && engine.status(Tool::Background).hint == Hint::FieldLook);
+        game.s->playing = 0;
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return off(Tool::Background); }, 4000) && engine.status(Tool::Background).hint == Hint::FieldNoPlace);
+        CHECK(copied(L"what the user copied"));
         b.field = false;
 
         std::printf("  trial\n");

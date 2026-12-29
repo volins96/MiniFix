@@ -16,7 +16,7 @@ Engine::Engine(std::function<void()> changed, std::function<void()> panicked, st
 
 Engine::~Engine() { stopAll(); }
 
-std::unique_ptr<Runner> Engine::make(Tool tool, int macroId) const {
+std::unique_ptr<Runner> Engine::make(Tool tool, int macroId) {
     switch (tool) {
         case Tool::Mouse: return makeMouseMacro(profile_.mouse, profile_.lock);
         case Tool::Keyboard: {
@@ -28,7 +28,7 @@ std::unique_ptr<Runner> Engine::make(Tool tool, int macroId) const {
             const BackgroundConfig& c = profile_.background;
             if (!c.field && !c.firstAction()) return nullptr;
             HWND game = findGame(c.exe, c.title, reinterpret_cast<HWND>(static_cast<UINT_PTR>(c.window))).window;
-            return game && !blocksInput(game) ? makeBackgroundMacro(c, game, macroId == kTryRun) : nullptr;
+            return game && !blocksInput(game) ? makeBackgroundMacro(c, game, macroId == kTryRun, field_) : nullptr;
         }
     }
     return nullptr;
@@ -152,6 +152,13 @@ ToolStatus Engine::status(Tool tool) const {
         return off;
     }
     return {s.runner->state(), s.runner->count(), s.runner->activeSeconds(), s.macroId, s.runner->hint()};
+}
+
+int Engine::fieldLeftAt() const {
+    Guard g(mutex_);
+    const BackgroundConfig& b = profile_.background;
+    if (slots_[static_cast<int>(Tool::Background)].running() || field_.columns != b.columns || field_.rows != b.rows) return 0;
+    return field_.next < b.columns * b.rows ? field_.next : 0;
 }
 
 int Engine::activeCount() const {

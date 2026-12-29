@@ -341,7 +341,7 @@ void App::toolsChanged() {
             tryAsk_ = true;
             if (!s_.sounds) testSound(false);  // the user is in another game and waits for it
         }
-        if (i == static_cast<int>(Tool::Background) && toolWas_[i] && !is && st.hint == Hint::FieldDone && !s_.sounds) testSound(false);
+        if (i == static_cast<int>(Tool::Background) && toolWas_[i] && !is && st.hint >= Hint::FieldDone && !s_.sounds) testSound(false);
         toolWas_[i] = is;
         working |= st.state == RunState::Running;
     }
@@ -701,7 +701,7 @@ bool App::onMouseButton(uint16_t button, bool down, float x, float y) {
         return true;
     }
     if (listen_ != Listen::None && button >= MouseMiddle && down) {
-        if (listen_ == Listen::Hotkey || listen_ == Listen::Panic || listen_ == Listen::Sneak) capture(mouseKey(button));
+        if (listen_ == Listen::Hotkey || listen_ == Listen::Panic) capture(mouseKey(button));
         return true;
     }
     if (button != MouseLeft) return false;
@@ -937,10 +937,6 @@ void App::capture(Key key) {
     listen_ = Listen::None;
     if (target == Listen::Insert) insert_.key = key;
     if (target == Listen::Edit) edit_.key = key;
-    if (target == Listen::Sneak) {
-        profile().background.sneak = key;
-        touched();
-    }
     if (target == Listen::Step) (page_ == Page::Background ? newBackStep_ : newStep_).key = key;
     event({});
 }

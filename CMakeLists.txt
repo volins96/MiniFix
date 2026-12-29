@@ -36,7 +36,7 @@ if(WIN32)
   # Shortcuts, tools and Windows access, without the interface.
   add_library(minifix_engine STATIC
     src/engine.cpp
-    src/platform/devices.cpp src/platform/input_listener.cpp src/platform/keys.cpp src/platform/output.cpp
+    src/platform/clipboard.cpp src/platform/devices.cpp src/platform/input_listener.cpp src/platform/keys.cpp src/platform/output.cpp
     src/platform/sound.cpp src/platform/system.cpp src/platform/win.cpp src/platform/window_input.cpp src/platform/windows_list.cpp
     src/tools/anti_afk.cpp src/tools/background_macro.cpp src/tools/keyboard_macro.cpp src/tools/mouse_macro.cpp src/tools/runner.cpp)
   target_link_libraries(minifix_engine PUBLIC minifix_core

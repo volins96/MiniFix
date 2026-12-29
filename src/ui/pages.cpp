@@ -94,14 +94,18 @@ std::string App::statusText(Tool tool, const ToolStatus& st) const {
     if (tool == Tool::Background) {
         const BackgroundConfig& b = background();
         if (st.hint == Hint::GameClosed) return t(Str::backClosed);
-        if (st.hint == Hint::FieldLeft) return t(Str::fieldLeft);
         if (st.hint == Hint::FieldDone) return t(Str::fieldDone);
+        if (st.hint == Hint::FieldNoPlace) return t(Str::fieldNoPlace);
+        if (st.hint == Hint::FieldLook) return t(Str::fieldLook);
+        if (st.hint == Hint::FieldOutside) return t(Str::fieldOutside);
+        if (st.hint == Hint::FieldStuck) return t(Str::fieldStuck);
         if (st.hint == Hint::GameBlocked) return fill(t(Str::backAdmin), b.exe);
         if (st.state == RunState::Off) {
             if (refused_ == static_cast<int>(tool)) {
                 std::string problem = backgroundProblem();
                 if (!problem.empty()) return problem;
             }
+            if (int done = b.field ? engine_->fieldLeftAt() : 0) return fill(t(Str::fieldLeft), std::to_string(done) + " / " + std::to_string(b.columns * b.rows));
             bool untried = b.tried == BackgroundConfig::Untried && !tryAsk_ && !b.exe.empty() && !b.field && b.firstAction();
             return t(Str::ready) + (untried ? ". " + t(Str::tryFirst) : "");
         }
@@ -1013,7 +1017,7 @@ float App::antiAfkPage(float x, float y, float w) {
 
 float App::gamePanel(float x, float y, float w, float minH) {
     auto p = ui_.beginPanel(makeId("game"), x, y, w, minH);
-    const BackgroundConfig& b = background();
+    BackgroundConfig& b = profile().background;
     float cy = p.cy + heading(t(Str::backGame), p.cx, p.cy, p.cw) + 12;
     float bw = ui_.buttonWidth(t(Str::choose));
     if (ui_.button(makeId("game.choose"), {p.cx + p.cw - bw, cy, bw, 44}, t(Str::choose))) {
@@ -1030,7 +1034,10 @@ float App::gamePanel(float x, float y, float w, float minH) {
         gfx_.text(b.exe, {p.cx, cy + 22, tw, 20}, ui_.theme.muted, kSmall);
     }
     cy += 44 + 12;
-    cy += ui_.label(t(Str::backGameD), p.cx, cy, p.cw, ui_.theme.muted, kSmall);
+    cy += ui_.label(t(Str::backGameD), p.cx, cy, p.cw, ui_.theme.muted, kSmall) + 8;
+    if (ui_.checkbox(makeId("game.wait"), p.cx, cy, p.cw, t(Str::backWait), b.waitInFront)) { b.waitInFront = !b.waitInFront; touched(); }
+    cy += 44;
+    cy += ui_.label(t(b.waitInFront ? Str::backWaitOn : Str::backWaitOff), p.cx, cy, p.cw, ui_.theme.muted, kSmall);
     return ui_.endPanel(p, cy);
 }
 
@@ -1060,17 +1067,17 @@ float App::fieldPanel(float x, float y, float w) {
         if (ui_.drawing) {
             auto at = [&](int column, int row) { return Rect{grid.x + c * static_cast<float>(column), grid.bottom() - c * static_cast<float>(row + 1), c, c}; };
             for (int i = 0; i < most; ++i)
-                for (int k = 0; k < most; ++k) gfx_.fill(at(i, k).inset(1, 1), i < b.columns && k < b.rows ? ui_.theme.accent : ui_.theme.input, 3);
-            const float line = 3, m = (c - line) / 2;
+                for (int k = 0; k < most; ++k) gfx_.fill(at(i, k).inset(0.5f, 0.5f), i < b.columns && k < b.rows ? ui_.theme.accent : ui_.theme.input, 2);
+            const float line = 2, m = (c - line) / 2;
             for (int i = 0; i < b.columns; ++i) {
                 Rect top = at(i, b.rows - 1), low = at(i, 0);
                 gfx_.fill({low.x + m, top.y + m, line, low.y - top.y + line}, ui_.theme.onAccent);
                 if (i + 1 < b.columns) gfx_.fill({low.x + m, (i % 2 ? low.y : top.y) + m, c + line, line}, ui_.theme.onAccent);
             }
             Rect start = at(0, 0), end = at(b.columns - 1, b.columns % 2 ? b.rows - 1 : 0);
-            gfx_.circle(end.x + c / 2, end.y + c / 2, 5, ui_.theme.onAccent);
-            gfx_.circle(start.x + c / 2, start.y + c / 2, c / 2 - 2, ui_.theme.onAccent);
-            gfx_.circle(start.x + c / 2, start.y + c / 2, c / 2 - 5, ui_.theme.ok);
+            gfx_.circle(end.x + c / 2, end.y + c / 2, 3.5f, ui_.theme.onAccent);
+            gfx_.circle(start.x + c / 2, start.y + c / 2, c / 2, ui_.theme.onAccent);
+            gfx_.circle(start.x + c / 2, start.y + c / 2, c / 2 - 2, ui_.theme.ok);
         }
         cy += side + 8;
         cy += ui_.label(t(Str::fieldStart), p.cx, cy, p.cw, ui_.theme.muted, kSmall) + 12;
@@ -1083,12 +1090,8 @@ float App::fieldPanel(float x, float y, float w) {
         fx += hw + 10;
         number(makeId("field.rows"), {fx, cy, fw, 44}, b.rows, 1, most);
         cy += 44 + 10;
-        std::string info = std::to_string(b.columns * b.rows) + " " + t(Str::blockN) + ", " + t(Str::roughly) + " " + formatClock(fieldPlan(b.columns, b.rows, b.sneak).back().ms / 1000);
-        cy += ui_.label(info, p.cx, cy, p.cw, ui_.theme.muted, kSmall) + 18;
-        cy += heading(t(Str::fieldSneak), p.cx, cy, p.cw) + 10;
-        keyButton(makeId("field.sneak"), {p.cx, cy, std::min(keyButtonWidth(b.sneak, Str::setKey), p.cw), 44}, b.sneak, Listen::Sneak, Str::setKey);
-        cy += 44 + 8;
-        cy += ui_.label(t(listen_ == Listen::Sneak ? Str::listenD : Str::fieldSneakD), p.cx, cy, p.cw, ui_.theme.muted, kSmall);
+        std::string info = std::to_string(b.columns * b.rows) + " " + t(Str::blockN) + ", " + t(Str::roughly) + " " + formatClock(fieldSeconds(b.columns, b.rows));
+        cy += ui_.label(info, p.cx, cy, p.cw, ui_.theme.muted, kSmall);
         bottom = ui_.endPanel(p, cy);
     }
     auto p = ui_.beginPanel(makeId("field.how"), right, y, half, minH);

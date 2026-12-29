@@ -19,7 +19,8 @@ public:
 
     // x and y are shares of the client area, for mouse buttons. False when
     // Windows refuses the message.
-    bool press(Key key, double x, double y);
+    // `hover`: move the mouse there first, as far as the window can tell.
+    bool press(Key key, double x, double y, bool hover = true);
     void release(Key key);
     void releaseAll();
 

@@ -48,6 +48,7 @@ public:
     void toggle(Tool tool, int macroId = 0);
 
     ToolStatus status(Tool tool) const;
+    int fieldLeftAt() const;  // the blocks done when a field was stopped, or 0
     int activeCount() const;
     int activeInFront() const;  // the tools that work in the window in front
     void devicesChanged() { listener_.forgetDevices(); }
@@ -63,7 +64,7 @@ private:
     };
 
     void onKey(Key key, bool down, const std::function<std::string()>& deviceId);
-    std::unique_ptr<Runner> make(Tool tool, int macroId) const;
+    std::unique_ptr<Runner> make(Tool tool, int macroId);
     std::string fingerprint(Tool tool, int macroId) const;
     bool shortcutAllowedHere() const;
     void startByKey(Tool tool, int macroId);
@@ -83,6 +84,7 @@ private:
     Profile profile_;
     std::string deviceId_;
     std::vector<Binding> bindings_;
+    FieldProgress field_;  // before the slots: the runner writes to it
     Slot slots_[kToolCount];
     Block block_ = Block::Nothing;
     ULONGLONG unblockedAt_ = 0;

@@ -17,7 +17,7 @@ public:
 
 private:
     enum class Page { Mouse, Keyboard, AntiAfk, Background, Profiles, Settings, Devices };
-    enum class Listen { None, Hotkey, Panic, Insert, Edit, Step, Sneak };
+    enum class Listen { None, Hotkey, Panic, Insert, Edit, Step };
     enum class Dialog { None, Risk, Windows, Name, Delete };
     enum class Job { NewProfile, RenameProfile, DeleteProfile, NewMacro, RenameMacro, DeleteMacro };
 

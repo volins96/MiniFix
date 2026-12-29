@@ -37,14 +37,14 @@ static LPARAM keyInfo(uint16_t scan) {
 
 static WPARAM extraButton(uint16_t button) { return button == MouseX1 ? XBUTTON1 : XBUTTON2; }
 
-bool WindowInput::press(Key key, double x, double y) {
+bool WindowInput::press(Key key, double x, double y, bool hover) {
     Held h{key, window_, 0};
     BOOL ok = FALSE;
     if (key.type == Key::Keyboard) {
         ok = PostMessageW(h.window, WM_KEYDOWN, virtualKey(key.code), keyInfo(key.code));
     } else if (key.type == Key::Mouse) {
         h.window = windowAt(window_, x, y, h.point);
-        PostMessageW(h.window, WM_MOUSEMOVE, 0, h.point);
+        if (hover) PostMessageW(h.window, WM_MOUSEMOVE, 0, h.point);
         switch (key.code) {
             case MouseLeft: ok = PostMessageW(h.window, WM_LBUTTONDOWN, MK_LBUTTON, h.point); break;
             case MouseRight: ok = PostMessageW(h.window, WM_RBUTTONDOWN, MK_RBUTTON, h.point); break;

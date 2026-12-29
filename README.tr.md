@@ -11,7 +11,7 @@ Windows 11 için ücretsiz, açık kaynak ve hafif oyun araçları: mouse makros
 - **Mouse makro**: Sol, sağ veya orta tuşa saniyede 5 ile 100 arası tıklar ya da tuşu basılı tutar (MiniFix her açıldığında kapalı gelir). Manuel ayarda tam hız, basılı kalma payı, değişken hız ve tıklama sınırı var.
 - **Klavye makro**: Tuşları ve tıklamaları kaydeder. Her aksiyonu ve gecikmesini düzenleyebilirsin. Bir kez, belirli sayıda, tuş basılıyken veya tekrar basana kadar çalışır.
 - **Anti-AFK**: Kendi hazırladığın tuş, tıklama, mouse hareketi ve bekleme adımlarını tekrarlar. Tekrar sayısı, süre veya sınırsız seçilir.
-- **Auto-Farm**: Sen bir oyunu oynarken ikinci oyuna tıklama ve tuş gönderir. Her adımda tuşu seçtiğin süre kadar basılı tutup sonra bekleyebilir, örneğin taşı kırıp yenisini bekler. **Tarla**, Minecraft'ta en fazla 16 x 16 blokluk bir tarlayı biçip yeniden eker. Orada oyundaki eğilme tuşunun aynısını seç. Farene ve öndeki oyuna dokunmaz. Her oyunda çalışmaz, bu yüzden önce **Dene**'ye bas. İkinci oyun ekranda açık kalmalı, küçültülmemeli.
+- **Auto-Farm**: Sen bir oyunu oynarken ikinci oyuna tıklama ve tuş gönderir. Her adımda tuşu seçtiğin süre kadar basılı tutup sonra bekleyebilir, örneğin taşı kırıp yenisini bekler. **Tarla**, Minecraft'ta en fazla 32 x 32 blokluk bir tarlayı biçip yeniden eker. Yürüme hızında çalışır, durdurursan kaldığı yerden devam eder (Minecraft Java 1.13 ve üstü). Farene ve öndeki oyuna dokunmaz. Her oyunda çalışmaz, bu yüzden önce **Dene**'ye bas. İkinci oyun ekranda açık kalmalı, küçültülmemeli.
 
 Programda ayrıca:
 

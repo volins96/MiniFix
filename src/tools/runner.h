@@ -7,6 +7,7 @@
 #include <memory>
 #include <thread>
 
+#include "../core/field.h"
 #include "../core/model.h"
 #include "../platform/output.h"
 #include "../platform/win.h"
@@ -16,7 +17,7 @@ namespace mf {
 enum class RunState { Off, Waiting, Running };
 
 // Why the background macro waits or has stopped.
-enum class Hint { None, GameFront, GameMinimized, GameClosed, GameBlocked, TryDone, FieldDone, FieldLeft };
+enum class Hint { None, GameFront, GameMinimized, GameClosed, GameBlocked, TryDone, FieldDone, FieldNoPlace, FieldLook, FieldOutside, FieldStuck };
 constexpr int kTryCount = 10;  // clicks or keys of one trial
 
 class Runner {
@@ -87,6 +88,7 @@ std::unique_ptr<Runner> makeMouseMacro(const MouseConfig& c, const WindowLock& l
 std::unique_ptr<Runner> makeKeyboardMacro(const Macro& m, const WindowLock& lock);
 std::unique_ptr<Runner> makeAntiAfk(const AfkConfig& c, const WindowLock& lock);
 // `trial`: only send the first click or key kTryCount times.
-std::unique_ptr<Runner> makeBackgroundMacro(const BackgroundConfig& c, HWND game, bool trial);
+// `progress`: where a field stands; it has to live longer than the runner.
+std::unique_ptr<Runner> makeBackgroundMacro(const BackgroundConfig& c, HWND game, bool trial, FieldProgress& progress);
 
 }  // namespace mf

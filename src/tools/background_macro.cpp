@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Clicks and presses keys in a game that is not in front, while the user plays
-// another one. It pauses while the user is in that game.
+// another one. If the user wants, it pauses while they are in that game.
 #include "../core/field.h"
+#include "../platform/clipboard.h"
 #include "../platform/window_input.h"
 #include "step_loop.h"
 
@@ -14,12 +15,14 @@ constexpr double kTryLongest = 3;  // seconds; a trial holds and waits like the 
 
 class BackgroundMacro : public StepLoop {
 public:
-    BackgroundMacro(const BackgroundConfig& c, HWND game) : StepLoop(c, {}), game_(game), input_(game) {}
+    BackgroundMacro(const BackgroundConfig& c, HWND game) : StepLoop(c, {}), game_(game), waitInFront_(c.waitInFront), input_(game) {}
     ~BackgroundMacro() override { stop(); }
 
 protected:
-    bool press(Key key, double x, double y) {
-        if (input_.press(key, x, y)) return true;
+    bool press(Key key, double x, double y, bool hover = true) {
+        // In front, a mouse move would turn the view that the user holds.
+        if (hover && inFront(GetForegroundWindow())) hover = false;
+        if (input_.press(key, x, y, hover)) return true;
         setHint(IsWindow(game_) ? Hint::GameBlocked : Hint::GameClosed);
         requestStop();
         return false;
@@ -50,6 +53,9 @@ protected:
         return true;
     }
 
+    virtual Hint quietHint() const { return Hint::None; }  // while it works
+    bool inFront(HWND front) const { return front && (front == game_ || GetAncestor(front, GA_ROOTOWNER) == game_); }
+
     const HWND game_;
 
 private:
@@ -62,12 +68,12 @@ private:
         Hint h = Hint::None;
         if (IsIconic(game_) || !IsWindowVisible(game_)) {
             h = Hint::GameMinimized;
-        } else if (HWND front = GetForegroundWindow()) {
-            if (front == game_ || GetAncestor(front, GA_ROOTOWNER) == game_) h = Hint::GameFront;
-        } else if (hint() == Hint::GameFront) {
-            h = Hint::GameFront;  // a switch is in progress
+        } else if (waitInFront_) {
+            const HWND front = GetForegroundWindow();
+            // No window: a switch is in progress.
+            if (front ? inFront(front) : hint() == Hint::GameFront) h = Hint::GameFront;
         }
-        setHint(h);
+        setHint(h == Hint::None ? quietHint() : h);
         return h == Hint::None;
     }
 
@@ -76,6 +82,7 @@ private:
         left_ = true;
     }
 
+    const bool waitInFront_;
     WindowInput input_;
     bool left_ = true;  // the user may have been in that game just now
 };
@@ -111,38 +118,97 @@ private:
     Step first_;  // Wait if there is none
 };
 
-// Harvests and replants a field once. It only knows the time, so it cannot go on
-// after an interruption: the player may stand anywhere by then.
-class FieldRun final : public BackgroundMacro {
+// Harvests and replants a field once. After an interruption it goes on where it was.
+class FieldRun final : public BackgroundMacro, private FieldGame {
 public:
-    FieldRun(const BackgroundConfig& c, HWND game) : BackgroundMacro(c, game), plan_(fieldPlan(c.columns, c.rows, c.sneak)) {}
+    FieldRun(const BackgroundConfig& c, HWND game, FieldProgress& p) : BackgroundMacro(c, game), columns_(c.columns), rows_(c.rows), progress_(p) {}
     ~FieldRun() override { stop(); }
 
 private:
     bool step() override {
         if (!settled()) return true;
-        double start = now();
-        for (const FieldEvent& e : plan_) {
-            if (!waitUntil(start + e.ms)) {
-                if (hint() == Hint::GameFront || hint() == Hint::GameMinimized) setHint(Hint::FieldLeft);
-                requestStop();
-                return true;
-            }
-            setCount(e.block);
-            if (!e.down) release(e.key);
-            else if (!press(e.key, 0.5, 0.5)) return true;
+        const FieldEnd end = workField(*this, columns_, rows_, progress_);
+        Hint why = Hint::None;
+        switch (end) {
+            case FieldEnd::Interrupted: return true;
+            case FieldEnd::Done: why = Hint::FieldDone; break;
+            case FieldEnd::NoPlace: why = Hint::FieldNoPlace; break;
+            case FieldEnd::Look: why = Hint::FieldLook; break;
+            case FieldEnd::Outside: why = Hint::FieldOutside; break;
+            case FieldEnd::Stuck: why = Hint::FieldStuck; break;
         }
-        setHint(Hint::FieldDone);
+        // The user may be looking around in the game. Give them time to turn back.
+        const bool begun = progress_.next > 0 && end != FieldEnd::Done;
+        if (progress_.next != lastNext_) tries_ = 0;
+        lastNext_ = progress_.next;
+        if (begun && ++tries_ <= kFieldTries) {
+            waitingFor_ = why;
+            wait(kFieldPauseMs);
+            return true;
+        }
+        waitingFor_ = Hint::None;
+        setHint(why);
         return false;
     }
 
-    const std::vector<FieldEvent> plan_;
+    Hint quietHint() const override { return waitingFor_; }
+
+    double now() override { return Runner::now(); }
+    bool waitUntil(double ms) override { return Runner::waitUntil(ms); }
+    bool key(Key k, bool down) override {
+        if (interrupted()) return false;
+        if (down) return press(k, 0.5, 0.5, false);
+        release(k);
+        return true;
+    }
+    void progress(int block) override {
+        waitingFor_ = Hint::None;
+        setCount(block);
+    }
+
+    // F3 + C: the game copies the place and the view of the player.
+    bool place(FieldPlace& at, bool& known) override {
+        const Key f3 = keyboardKey(0x3D), c = keyboardKey(0x2E);
+        known = false;
+        for (int tries = 0; tries < 2 && !known; ++tries) {
+            if (!clipboard_.remember()) {
+                if (!wait(100)) return false;
+                continue;
+            }
+            // All at once: holding both keys for long is a command to crash the game.
+            if (!key(f3, true) || !key(c, true)) return false;
+            release(c);
+            release(f3);
+            for (int ms = 0; ms < 600 && !known; ms += 4) {
+                // Not wait(): the answer has to be taken off the clipboard in any case.
+                Sleep(4);
+                if (!clipboard_.changed()) {
+                    if (ms > 200 && !wait(0)) return false;
+                    continue;
+                }
+                std::string text;
+                if (!clipboard_.text(text) || !parsePlace(text, at)) break;  // the user copied something
+                known = true;
+            }
+            if (known) clipboard_.giveBack();
+        }
+        return wait(0);
+    }
+
+    static constexpr int kFieldTries = 30;
+    static constexpr double kFieldPauseMs = 2000;
+
+    const int columns_, rows_;
+    FieldProgress& progress_;
+    ClipboardLoan clipboard_;
+    std::atomic<Hint> waitingFor_{Hint::None};
+    int tries_ = 0, lastNext_ = -1;
 };
 
 }  // namespace
 
-std::unique_ptr<Runner> makeBackgroundMacro(const BackgroundConfig& c, HWND game, bool trial) {
-    if (c.field) return std::make_unique<FieldRun>(c, game);
+std::unique_ptr<Runner> makeBackgroundMacro(const BackgroundConfig& c, HWND game, bool trial, FieldProgress& progress) {
+    if (c.field) return std::make_unique<FieldRun>(c, game, progress);
     if (trial) return std::make_unique<BackgroundTrial>(c, game);
     return std::make_unique<BackgroundMacro>(c, game);
 }

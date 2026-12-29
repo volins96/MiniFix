@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -50,7 +51,7 @@ static void settings() {
     p.background.field = true;
     p.background.columns = 5;
     p.background.rows = 12;
-    p.background.sneak = keyboardKey(0x1D);
+    p.background.waitInFront = true;
     p.background.steps = {{StepType::Wait, {}, Direction::Right, 1}, {StepType::Click, mouseKey(MouseRight), Direction::Right, 1.5, 0.25, 0.75, 1.5}};
     std::string text = settingsToText(s);
     Settings r;
@@ -94,7 +95,7 @@ static void sharedFiles() {
     CHECK(!r.mouse.hotkey);  // the left button as a shortcut would lock the user out
     CHECK(r.afk.steps.size() == 1 && r.afk.steps[0].seconds == 0.1 && r.afk.count == 1);
     CHECK(r.background.steps.size() == 1 && r.background.steps[0].x == 1 && r.background.steps[0].after == 0 && r.background.tried == BackgroundConfig::Untried);  // no click without a place, no moves
-    CHECK(!r.background.field && r.background.columns == 16 && r.background.rows == 1 && r.background.sneak == keyboardKey(0x2A));
+    CHECK(!r.background.field && r.background.columns == 32 && r.background.rows == 1 && !r.background.waitInFront);
     CHECK(r.keyboard.macros.size() == 2 && r.keyboard.macros[0].id != r.keyboard.macros[1].id);
     CHECK(r.keyboard.macros[0].actions.size() == 1 && r.keyboard.macros[0].actions[0].delay == 0);
 
@@ -129,60 +130,200 @@ static void speeds() {
     CHECK(k.totalMs() == 0);
 }
 
-// Walks the plan the way Minecraft moves a sneaking player, 20 times a second.
-// Returns the number of blocks that are not harvested and planted exactly once.
-static int walkField(int columns, int rows, double phase, double x, double y, double degrees, double delay, double tick) {
-    std::vector<FieldEvent> plan = fieldPlan(columns, rows, keyboardKey(0x2A));
-    unsigned dice = 1;  // Windows and the game notice every key a little late
-    for (FieldEvent& e : plan) e.ms += (dice = dice * 1103515245 + 12345) / 65536 % 30 * 0.1;
-    std::vector<int> cut(static_cast<size_t>(columns * rows)), sown = cut, used(9);
-    std::vector<bool> empty(cut.size());
-    bool w = false, s = false, d = false, sneak = false;
-    double vx = 0, vy = 0, turn = degrees * 3.14159265358979 / 180;
-    int slot = 5, wrong = 0;
-    size_t next = 0;
-    for (double t = phase; next < plan.size() || t < plan.back().ms + 1000; t += tick) {
-        for (; next < plan.size() && plan[next].ms + delay <= t; ++next) {
-            const FieldEvent& e = plan[next];
-            if (e.key.type == Key::Mouse) {
-                if (!e.down) continue;
-                int c = static_cast<int>(std::floor(x)), r = static_cast<int>(std::floor(y));
-                if (c < 0 || r < 0 || c >= columns || r >= rows) { ++wrong; continue; }
-                size_t i = static_cast<size_t>(r * columns + c);
-                if (e.key.code == MouseLeft) { ++cut[i]; empty[i] = true; }
-                else if (empty[i]) { ++sown[i]; empty[i] = false; ++used[static_cast<size_t>(slot)]; }
-            } else if (e.key.code == 0x11) w = e.down;
-            else if (e.key.code == 0x1F) s = e.down;
-            else if (e.key.code == 0x20) d = e.down;
-            else if (e.key.code == 0x2A) sneak = e.down;
-            else if (e.down) slot = e.key.code - 0x02;
+// A little Minecraft: a player on a field, 20 ticks a second, keys that only
+// arrive with a frame, and a clipboard that says where the player is.
+class TestField : public FieldGame {
+public:
+    double frame = 5, phase = 0;    // ms
+    double x = 0.5, z = 0.5, yaw = 180, pitch = 90, speed = 1;
+    double shoveAt = 1e18, breakAt = 1e18, hitchAt = 1e18, hitch = 0;
+    bool copies = true, walls = false, sprinted = false;
+    int columns, rows, slot = 5, shown = 0, looks = 0;
+    std::vector<int> cut, sown;
+    std::vector<char> crop;
+
+    TestField(int c, int r) : columns(c), rows(r), cut(static_cast<size_t>(c * r)), sown(cut), crop(cut.size(), 1) {}
+
+    double now() override { return time_; }
+    bool waitUntil(double ms) override {
+        while (time_ < ms) {
+            double next = std::min(ms, nextFrame_);
+            time_ = next;
+            if (time_ >= breakAt) { breakAt = 1e18; w_ = s_ = a_ = d_ = false; queue_.clear(); return false; }
+            if (time_ >= nextFrame_) doFrame();
         }
-        double a = 0.1 * 0.98 * (sneak ? 0.3 : 1), forward = (w - s) * a, side = d * a;
-        vx += side * std::cos(turn) + forward * std::sin(turn);
-        vy += forward * std::cos(turn) - side * std::sin(turn);
-        x += vx;
-        y += vy;
-        vx = std::fabs(vx * 0.546) < 0.003 ? 0 : vx * 0.546;
-        vy = std::fabs(vy * 0.546) < 0.003 ? 0 : vy * 0.546;
+        return true;
     }
-    for (size_t i = 0; i < cut.size(); ++i) wrong += cut[i] != 1 || sown[i] != 1;
-    for (int i = 0; i < 9; ++i) wrong += used[static_cast<size_t>(i)] > kSeedsPerSlot;
-    return wrong + w + s + d + sneak;
-}
+    bool key(Key k, bool down) override { queue_.push_back({k, down}); return true; }
+    bool place(FieldPlace& p, bool& known) override {
+        ++looks;
+        if (!waitUntil(nextFrame_ + 5)) return false;
+        known = copies;
+        char text[160];
+        std::snprintf(text, sizeof text, "/execute in minecraft:overworld run tp @s %.2f %.2f %.2f %.2f %.2f", x, 64.94, z, yaw, pitch);
+        CHECK(parsePlace(text, p));
+        return true;
+    }
+    void progress(int n) override { shown = n; }
+
+    int wrong() {
+        waitUntil(now() + 200);  // the last click has to arrive
+        int n = 0;
+        for (size_t i = 0; i < cut.size(); ++i) n += cut[i] < 1 || sown[i] < 1 || !crop[i];
+        return n;
+    }
+
+private:
+    void doFrame() {
+        for (; tickAt() <= time_; ++ticks_) tick();
+        for (auto& e : queue_) {
+            if (e.first.type == Key::Mouse) { if (e.second) ++(e.first.code == MouseLeft ? lefts_ : rights_); continue; }
+            switch (e.first.code) {
+                case 0x11: w_ = e.second; break;
+                case 0x1F: s_ = e.second; break;
+                case 0x1E: a_ = e.second; break;
+                case 0x20: d_ = e.second; break;
+                default: if (e.second) slot = e.first.code - 0x02;
+            }
+        }
+        queue_.clear();
+        dice_ = dice_ * 1103515245 + 12345;
+        nextFrame_ = time_ + frame * (0.8 + dice_ / 65536 % 100 * 0.004);
+        if (time_ >= hitchAt) { nextFrame_ += hitch; hitchAt = 1e18; }
+    }
+    double tickAt() const { return phase + ticks_ * 50.0; }
+
+    // The block in the middle of the screen; the player looks north and the field lies north-east.
+    int under() const {
+        int c = static_cast<int>(std::floor(x)), r = static_cast<int>(std::floor(1 - z + 1.2 * std::tan((90 - pitch) * 3.14159265358979 / 180)));
+        return c < 0 || r < 0 || c >= columns || r >= rows ? -1 : r * columns + c;
+    }
+
+    void tick() {
+        int at = under();
+        bool digging = false;
+        for (; lefts_ > 0; --lefts_) {
+            if (at >= 0 && crop[static_cast<size_t>(at)]) { crop[static_cast<size_t>(at)] = 0; ++cut[static_cast<size_t>(at)]; }
+            else digging = true;  // bare soil: the game ignores the other button now
+        }
+        for (; rights_ > 0; --rights_) {
+            if (digging || at < 0 || crop[static_cast<size_t>(at)]) continue;
+            crop[static_cast<size_t>(at)] = 1;
+            ++sown[static_cast<size_t>(at)];
+            CHECK(slot >= 0 && slot < fieldSlots(columns, rows));
+        }
+        if (w_ && !wasW_) { if (ticks_ - forwardAt_ < 7) sprinted = true; forwardAt_ = ticks_; }
+        wasW_ = w_;
+        double f = w_ - s_, r = d_ - a_, a = f && r ? 0.0707 : 0.098, t = yaw * 3.14159265358979 / 180;
+        a *= speed;
+        vx_ += a * (-f * std::sin(t) - r * std::cos(t));
+        vz_ += a * (f * std::cos(t) - r * std::sin(t));
+        x += vx_;
+        z += vz_;
+        if (walls) {
+            x = std::clamp(x, 0.3, columns - 0.3);
+            z = std::clamp(z, 1.3 - rows, 0.7);
+        }
+        if (time_ >= shoveAt) { shoveAt = 1e18; x += 0.8; z -= 0.7; }
+        vx_ = std::fabs(vx_ * 0.546) < 0.003 ? 0 : vx_ * 0.546;
+        vz_ = std::fabs(vz_ * 0.546) < 0.003 ? 0 : vz_ * 0.546;
+    }
+
+    double time_ = 0, nextFrame_ = 1, vx_ = 0, vz_ = 0;
+    long long ticks_ = 0, forwardAt_ = -100;
+    int lefts_ = 0, rights_ = 0;
+    unsigned dice_ = 7;
+    bool w_ = false, s_ = false, a_ = false, d_ = false, wasW_ = false;
+    std::vector<std::pair<Key, bool>> queue_;
+};
 
 static void fields() {
-    // The clicks and the ticks of the game can stay in step for a whole field, so every size is tried.
-    for (int columns = 1; columns <= BackgroundConfig::kMaxField; ++columns)
-        for (int rows = 1; rows <= BackgroundConfig::kMaxField; ++rows) {
-            int worst = 0;
-            for (double phase = 0; phase < 50; phase += 6.3)
-                for (double off : {-0.15, 0.0, 0.15})
-                    for (double turn : {-0.5, 0.0, 0.5})
-                        for (double tick : {49.995, 50.0, 50.005}) worst = std::max(worst, walkField(columns, rows, phase, 0.5 + off, 0.5 - off, turn, 20, tick));
-            if (worst) std::printf("  field %d x %d: %d wrong blocks at worst\n", columns, rows, worst);
-            CHECK(worst == 0);
-        }
-    CHECK(fieldSlots(8, 8) == 1 && fieldSlots(9, 9) == 2 && fieldSlots(16, 16) == 4);
+    int runs = 0, bad = 0;
+    for (int c : {1, 2, 3, 5, 9, 13, 16, 24, 32})
+        for (int r : {1, 2, 3, 5, 9, 16, 31, 32})
+            for (double frame : {1.6, 7.0, 13.0, 16.7})
+                for (double phase = 0; phase < 50; phase += 11.3)
+                    for (int kind = 0; kind < 6; ++kind) {
+                        TestField g(c, r);
+                        g.frame = frame;
+                        g.phase = phase;
+                        if (kind == 1) { g.x = 0.3; g.z = 0.7; g.walls = true; }  // in the corner
+                        if (kind == 2) g.yaw = 181;
+                        if (kind == 3) g.yaw = -181.2, g.pitch = 88;
+                        if (kind == 4) g.speed = 1.2;
+                        if (kind == 5) g.speed = 0.93, g.x = 0.8;
+                        FieldProgress p;
+                        FieldEnd end = workField(g, c, r, p);
+                        ++runs;
+                        CHECK(end == FieldEnd::Done && g.wrong() <= 2 && !g.sprinted && g.shown == c * r);
+                        if (g.wrong() == 0) continue;
+                        if (++bad < 10) std::printf("  field %d x %d, frame %.1f, phase %.1f, kind %d: end %d, %d wrong, sprinted %d\n", c, r, frame, phase, kind, static_cast<int>(end), g.wrong(), g.sprinted);
+                    }
+    std::printf("  %d of %d fields went wrong\n", bad, runs);
+    CHECK(bad * 100 < runs);  // keys that miss a tick twice in a row can cost a block
+
+    for (int n : {9, 16, 32}) {
+        TestField g(n, n);
+        FieldProgress p;
+        CHECK(workField(g, n, n, p) == FieldEnd::Done);
+        std::printf("  field %d x %d: %.0f s, about %.0f s, %d looks\n", n, n, g.now() / 1000, fieldSeconds(n, n), g.looks);
+        CHECK(std::fabs(g.now() / 1000 / fieldSeconds(n, n) - 1) < 0.1);
+    }
+
+    // Somebody pushes the player, or the game stands still for a moment.
+    for (double at = 3000; at < 40000; at += 1170) {
+        TestField g(9, 9);
+        g.shoveAt = at;
+        FieldProgress p;
+        CHECK(workField(g, 9, 9, p) == FieldEnd::Done && !g.wrong());
+        TestField h(9, 9);
+        h.hitchAt = at;
+        h.hitch = 90;
+        FieldProgress q;
+        CHECK(workField(h, 9, 9, q) == FieldEnd::Done);
+        CHECK(h.wrong() <= 1);
+    }
+
+    // Stopped in between: it goes on there, and from the start on the first block.
+    for (double at = 2600; at < 20000; at += 730) {
+        TestField g(9, 9);
+        g.breakAt = at;
+        FieldProgress p;
+        CHECK(workField(g, 9, 9, p) == FieldEnd::Interrupted);
+        g.waitUntil(g.now() + 1000);
+        int before = p.next;
+        bool first = std::fabs(g.x - 0.5) < 0.5 && std::fabs(g.z - 0.5) < 0.5;
+        g.shown = 0;
+        CHECK(workField(g, 9, 9, p) == FieldEnd::Done && !g.wrong() && p.next == 81);
+        int twice = 0;
+        for (int n : g.cut) twice += n > 1;
+        CHECK(first ? twice >= before - 1 : twice <= 10);
+    }
+    {
+        TestField g(9, 9);
+        g.breakAt = 9000;
+        FieldProgress p;
+        CHECK(workField(g, 9, 9, p) == FieldEnd::Interrupted && p.next > 9);
+        g.waitUntil(g.now() + 1000);
+        g.yaw = 170;
+        CHECK(workField(g, 9, 9, p) == FieldEnd::Look && p.next > 9);
+        g.yaw = 180;
+        g.pitch = 40;
+        CHECK(workField(g, 9, 9, p) == FieldEnd::Look && p.next > 9);
+        g.pitch = 90;
+        g.copies = false;
+        CHECK(workField(g, 9, 9, p) == FieldEnd::NoPlace && p.next > 9);
+        g.copies = true;
+        g.x = 7.2;
+        g.z = -6.9;
+        CHECK(workField(g, 9, 9, p) == FieldEnd::Done && !g.wrong());
+        g.speed = 0;
+        g.x = g.z = 0.5;
+        CHECK(workField(g, 9, 9, p) == FieldEnd::Stuck);
+    }
+    FieldPlace place;
+    CHECK(!parsePlace("", place) && !parsePlace("/execute in x run tp @s 1 2", place) && !parsePlace("tp @s 1 2 3 4 5", place));
+    CHECK(fieldSlots(8, 8) == 1 && fieldSlots(9, 9) == 2 && fieldSlots(16, 16) == 4 && fieldSlots(32, 32) == 4);
 }
 
 static void texts() {

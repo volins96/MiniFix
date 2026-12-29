@@ -3,76 +3,371 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace mf {
 namespace {
 
-constexpr uint16_t kForward = 0x11, kBack = 0x1F, kRight = 0x20, kSlot1 = 0x02;
+constexpr uint16_t kForward = 0x11, kBack = 0x1F, kLeft = 0x1E, kRight = 0x20, kSlot1 = 0x02;
 
-// The player sneaks: slow enough to do both clicks on every block without
-// stopping, and it stops within a few centimetres. Each tick (50 ms) adds
-// 0.1 * 0.98 * 0.3 blocks to the speed and leaves 54.6 % of it.
-constexpr double kTickMs = 50;
-constexpr double kTickBlocks = 0.1 * 0.98 * 0.3 / (1 - 0.546);  // the way in one tick
-constexpr double kCutoff = 0.0036;  // the game stops the player when the speed falls below 0.003
-constexpr double kBlockMs = kTickMs / kTickBlocks;
-constexpr double kLagMs = 60;      // so much later than at full speed from the start
-constexpr double kTapMs = 50;
-constexpr double kPlantMs = 150;   // from the harvest to the planting click
-constexpr double kSlotMs = 350;    // from the harvest to the change of the slot
-constexpr double kWorkMs = 400;    // all of it
-constexpr double kSettleMs = 250;  // until the player stands still
+// The game moves the player 20 times a second. Each tick adds to the speed and
+// leaves 54.6 % of it, so a key held for n ticks moves the player n * step blocks.
+constexpr double kTickMs = 50, kDrag = 0.546;
+constexpr double kWalk = 0.098 / (1 - kDrag);  // blocks for every tick without any effect
+constexpr double kSlant = 0.7215;              // share of each key when two are down
+constexpr double kStop = 0.003;                // the game stops the player below this speed
+
+constexpr double kMostTurn = 1.5;    // degrees away from a straight line
+constexpr double kLeastPitch = 87;   // degrees; 90 is straight down
+constexpr int kSprintTicks = 12;     // two taps on W within this time make the player sprint
+constexpr int kLegBlocks = 10;       // look at the place after at least so many blocks
+constexpr double kNear = 0.25;       // blocks; close enough to the middle to begin
+constexpr double kLost = 0.3;        // blocks; further away some clicks may have missed
+constexpr double kRadians = 3.14159265358979323846 / 180;
+
+struct Spot {
+    double across = 0, along = 0;  // columns and rows from the middle of the first block
+};
+
+struct Speed {
+    double forward = kWalk, other = kWalk;
+};
+
+struct Event {
+    int tick;
+    Key key;
+    bool down;
+    int done;  // blocks finished with this event, or 0
+};
+
+double turnFrom(double yaw, int face) { return std::remainder(yaw - face * 90, 360); }
+
+class Worker {
+public:
+    Worker(FieldGame& game, int columns, int rows, FieldProgress& p) : game_(game), columns_(columns), rows_(rows), p_(p) {}
+
+    FieldEnd run() {
+        FieldPlace at;
+        if (!look(at)) return end_;
+        if (!goesOn(at)) begin(at);
+        if (!check(at)) return end_;
+        const int slot = p_.next / kSeedsPerSlot % fieldSlots(columns_, rows_);
+        if (!tap(keyboardKey(static_cast<uint16_t>(kSlot1 + slot)))) return end_;
+        if (!measureSpeed()) return end_;
+
+        int failed = 0, failedAt = -1;
+        while (p_.next < columns_ * rows_) {
+            const int first = p_.next;
+            if (!goTo(target(first)) || !workLeg(first)) return end_;
+            Spot want = target(p_.next - 1);
+            if (std::fabs(here_.across - want.across) < kLost && std::fabs(here_.along - want.along) < kLost) continue;
+            // Something moved the player, or a key counted for another tick. Harvesting twice does no harm.
+            p_.next = first;
+            failed = failedAt == first ? failed + 1 : 1;
+            failedAt = first;
+            if (failed >= 5) return FieldEnd::Stuck;
+            if (!goTo(target(first)) || (failed > 1 && !measureSpeed(true))) return end_;
+        }
+        return FieldEnd::Done;
+    }
+
+private:
+    bool goesOn(const FieldPlace& at) const {
+        if (p_.columns != columns_ || p_.rows != rows_ || p_.next <= 0 || p_.next >= columns_ * rows_) return false;
+        if (std::fabs(turnFrom(at.yaw, p_.face)) > 45) return false;
+        Spot s = spot(at);
+        if (std::fabs(s.across) < 0.5 && std::fabs(s.along) < 0.5) return false;  // on the first block: from the start
+        return inside(s);
+    }
+
+    void begin(const FieldPlace& at) {
+        p_ = {columns_, rows_, std::floor(at.x) + 0.5, std::floor(at.z) + 0.5, static_cast<int>(std::lround(at.yaw / 90)), 0};
+    }
+
+    bool inside(const Spot& s, double room = 1) const { return s.across > -room - 0.5 && s.along > -room - 0.5 && s.across < columns_ + room - 0.5 && s.along < rows_ + room - 0.5; }
+
+    // South is yaw 0 and +z, west is yaw 90 and -x.
+    Spot spot(const FieldPlace& at) const {
+        double a = p_.face * 90 * kRadians, dx = at.x - p_.x, dz = at.z - p_.z;
+        return {-dx * std::cos(a) - dz * std::sin(a), -dx * std::sin(a) + dz * std::cos(a)};
+    }
+
+    // Up the first column, down the second and so on. A field of one row is one long way.
+    Spot target(int block) const {
+        int c = block / rows_, r = block % rows_;
+        return {static_cast<double>(c), static_cast<double>(c % 2 ? rows_ - 1 - r : r)};
+    }
+
+    bool stop(FieldEnd why) {
+        end_ = why;
+        return false;
+    }
+
+    bool look(FieldPlace& at) {
+        bool known = false;
+        if (!game_.place(at, known)) return stop(FieldEnd::Interrupted);
+        return known || stop(FieldEnd::NoPlace);
+    }
+
+    bool check(const FieldPlace& at, double room = 1) {
+        turn_ = turnFrom(at.yaw, p_.face);
+        if (std::fabs(turn_) > kMostTurn || at.pitch < kLeastPitch) return stop(FieldEnd::Look);
+        here_ = spot(at);
+        // Not quite straight down: the block in the middle of the screen lies a little ahead.
+        here_.along += 1.2 * std::tan((90 - std::min(at.pitch, 90.0)) * kRadians);
+        return inside(here_, room) || stop(FieldEnd::Outside);
+    }
+
+    bool update() {
+        FieldPlace at;
+        return look(at) && check(at, 6);  // it walked here itself and can go back
+    }
+
+    bool send(Key key, bool down) { return game_.key(key, down) || stop(FieldEnd::Interrupted); }
+    bool wait(double ms) { return game_.waitUntil(game_.now() + ms) || stop(FieldEnd::Interrupted); }
+    bool tap(Key key) { return send(key, true) && send(key, false) && wait(kTickMs * 2); }
+
+    bool walk(uint16_t code, int ticks) {
+        if (code == kForward) {
+            if (!game_.waitUntil(lastForward_ + kSprintTicks * kTickMs)) return stop(FieldEnd::Interrupted);
+            lastForward_ = game_.now();
+        }
+        Key key = keyboardKey(code);
+        return send(key, true) && wait(ticks * kTickMs) && send(key, false);
+    }
+
+    bool settle(int ticks = 5) { return wait(kTickMs * ticks); }
+
+    // Waits for the moment within a tick at which keys arrived in time so far.
+    bool atMoment() { return wait(std::fmod(std::fmod(moment_ - game_.now(), kTickMs) + kTickMs, kTickMs)); }
+
+    // Boots, potions and servers change the speed, so it is measured before the work.
+    // A key that reaches the game close to a tick can count for one tick more or less.
+    // This depends on the moment within the 50 ms, so three moments are tried.
+    bool measureSpeed(bool again = false) {
+        if (columns_ * rows_ == 1) return true;
+        const bool along = rows_ > 1;
+        const int ticks = 4;
+        bool ahead = along ? here_.along <= (rows_ - 1) / 2.0 : here_.across <= (columns_ - 1) / 2.0;
+        std::vector<double> found[2];
+        double speed[2] = {};
+        usual_[0] = usual_[1] = false;
+        moment_ = game_.now();
+        for (int i = 0; i < 8 && (!speed[0] || !speed[1]); ++i, ahead = !ahead) {
+            if (i && i % 2 == 0) moment_ += kTickMs / 3;
+            if (!atMoment()) return false;
+            const Spot before = here_;
+            if (!walk(along ? (ahead ? kForward : kBack) : (ahead ? kRight : kLeft), ticks) || !settle(8) || !update()) return false;
+            const int k = ahead;
+            if (speed[k]) continue;
+            const double way = (std::fabs(along ? here_.along - before.along : here_.across - before.across) + kStop) / ticks;
+            for (double usual : {1.0, 1.2, 1.3, 1.4})
+                if (!again && std::fabs(way / kWalk / usual - 1) < 0.015) speed[k] = usual * kWalk, usual_[k] = true;
+            found[k].push_back(way);
+            if (speed[k] || found[k].size() < 3) continue;
+            std::sort(found[k].begin(), found[k].end());
+            const double middle = found[k][found[k].size() / 2];
+            if (middle > 0.04 && middle < 0.5) speed[k] = middle;
+        }
+        if (!speed[0] || !speed[1]) return stop(FieldEnd::Stuck);
+        speed_ = {along ? speed[1] : speed[0], speed[0]};
+        if (!along) usual_[0] = usual_[0] && usual_[1];
+        return true;
+    }
+
+    // Steps to the middle of a block.
+    bool goTo(Spot to) {
+        for (int tries = 0; tries < 12; ++tries) {
+            const double across = to.across - here_.across, along = to.along - here_.along;
+            if (std::fabs(across) < kNear && std::fabs(along) < kNear) return true;
+            const int side = static_cast<int>(std::lround(std::fabs(across) / speed_.other));
+            const int ahead = static_cast<int>(std::lround(std::fabs(along) / (along > 0 ? speed_.forward : speed_.other)));
+            if (side && !walk(across > 0 ? kRight : kLeft, side)) return false;
+            if (ahead && !walk(along > 0 ? kForward : kBack, ahead)) return false;
+            if (!settle() || !update()) return false;
+        }
+        return stop(FieldEnd::Stuck);
+    }
+
+    // Works on whole columns from `first` on without stopping, then looks where the player is.
+    bool workLeg(int first) {
+        const int total = columns_ * rows_;
+        int last = rows_ == 1 ? total - 1 : (first / rows_ + 1) * rows_ - 1;
+        while (last + 1 < total && last - first + 1 < kLegBlocks) last += rows_;
+
+        const Spot before = here_;
+        Spot expected;
+        const std::vector<Event> events = plan(first, last, expected);
+        const auto w = std::find_if(events.begin(), events.end(), [](const Event& e) { return e.key == keyboardKey(kForward) && e.down; });
+        if (w != events.end() && !game_.waitUntil(lastForward_ + (kSprintTicks - w->tick) * kTickMs)) return stop(FieldEnd::Interrupted);
+        if (!atMoment()) return false;
+        const double start = game_.now();
+        for (const Event& e : events) {
+            if (!game_.waitUntil(start + e.tick * kTickMs)) return stop(FieldEnd::Interrupted);
+            if (e.key && !send(e.key, e.down)) return false;
+            if (e.key == keyboardKey(kForward) && e.down) lastForward_ = game_.now();
+            if (e.done) {
+                p_.next = e.done;
+                game_.progress(e.done);
+            }
+        }
+        if (!update()) return false;
+        // Some key did not count as planned: begin at another moment from now on.
+        if (std::fabs(here_.across - expected.across) > 0.12 || std::fabs(here_.along - expected.along) > 0.12) moment_ += kTickMs / 3;
+        // A long way in one direction shows an unusual speed better than the short one before.
+        if (last < first + std::max(rows_, columns_)) {
+            const bool along = rows_ > 1, ahead = along && expected.along > before.along;
+            const double planned = along ? expected.along - before.along : expected.across - before.across;
+            const double real = along ? here_.along - before.along : here_.across - before.across;
+            const double ratio = std::fabs(planned) > 3 ? real / planned : 1;
+            if (!usual_[ahead] && std::fabs(ratio - 1) < 0.03) (ahead ? speed_.forward : speed_.other) *= ratio;
+        }
+        return true;
+    }
+
+    // Moves the player tick by tick as the game will do, and clicks where that is
+    // closest to the middle of a block.
+    std::vector<Event> plan(int first, int last, Spot& expected) const {
+        std::vector<Event> out;
+        std::vector<Spot> way{here_};  // the place at the start of every tick
+        double vx = 0, vy = 0;
+        const double c = std::cos(turn_ * kRadians), s = std::sin(turn_ * kRadians);
+        const double keep = kDrag / (1 - kDrag);
+        int lastFix = -kSprintTicks, lastForward = -kSprintTicks;
+        uint16_t held = 0, heldFix = 0;
+        auto change = [&](uint16_t& was, uint16_t is) {
+            if (was == is) return;
+            const int tick = static_cast<int>(way.size()) - 1;
+            if (was) out.push_back({tick, keyboardKey(was), false, 0});
+            if (is) out.push_back({tick, keyboardKey(is), true, 0});
+            if (is == kForward) lastForward = tick;
+            was = is;
+        };
+        auto tick = [&](uint16_t code, uint16_t fix) {
+            change(held, code);
+            change(heldFix, fix);
+            double across = 0, along = 0;
+            for (uint16_t k : {code, fix}) {
+                const double a = (k == kForward ? speed_.forward : speed_.other) * (1 - kDrag) * (code && fix ? kSlant : 1);
+                if (k == kForward) along += a;
+                if (k == kBack) along -= a;
+                if (k == kRight) across += a;
+                if (k == kLeft) across -= a;
+            }
+            vx += across * c + along * s;
+            vy += along * c - across * s;
+            way.push_back({way.back().across + vx, way.back().along + vy});
+            vx = std::fabs(vx * kDrag) < kStop ? 0 : vx * kDrag;
+            vy = std::fabs(vy * kDrag) < kStop ? 0 : vy * kDrag;
+        };
+        // Where the player ends up without another key.
+        auto rest = [&] { return Spot{way.back().across + vx / kDrag * keep, way.back().along + vy / kDrag * keep}; };
+        auto move = [&](Spot to, bool along) {
+            const double left = along ? to.along - rest().along : to.across - rest().across;
+            const uint16_t code = along ? (left > 0 ? kForward : kBack) : (left > 0 ? kRight : kLeft);
+            const double step = code == kForward ? speed_.forward : speed_.other;
+            for (int n = 0; n < 4096; ++n) {
+                const double todo = std::fabs(along ? to.along - rest().along : to.across - rest().across);
+                const bool passed = ((along ? to.along - rest().along : to.across - rest().across) > 0) != (left > 0);
+                if (passed || todo < step / 2) break;
+                // The view is not exactly straight, or the player began beside the middle.
+                uint16_t fix = 0;
+                const double off = along ? to.across - rest().across : to.along - rest().along;
+                const int now = static_cast<int>(way.size()) - 1;
+                if (n > 0 && std::fabs(off) > speed_.other * 0.6 && now - lastFix >= kSprintTicks) {
+                    fix = along ? (off > 0 ? kRight : kLeft) : (off > 0 ? kForward : kBack);
+                    if (fix == kForward && now - lastForward < kSprintTicks) fix = 0;
+                    if (fix) lastFix = now;
+                }
+                tick(code, fix);
+            }
+        };
+
+        if (rows_ == 1) {
+            move(target(last), false);
+        } else {
+            for (int end = (first / rows_ + 1) * rows_ - 1; end <= last; end += rows_) {
+                const Spot to = target(end);
+                move({to.across, rest().along}, false);
+                move(to, true);
+            }
+        }
+        const int slots = fieldSlots(columns_, rows_);
+        for (int i = 0; i < 5; ++i) tick(0, 0);
+        expected = way.back();
+
+        // The left click harvests and the right click plants in the same tick. Bare soil
+        // does not take the right click before the next tick, so there is a second one.
+        std::vector<Event> clicks;
+        int from = 0;
+        for (int block = first; block <= last; ++block) {
+            const Spot to = target(block);
+            auto miss = [&](int k) {
+                auto off = [&](int i) { return std::max(std::fabs(way[static_cast<size_t>(i)].across - to.across), std::fabs(way[static_cast<size_t>(i)].along - to.along)); };
+                return std::max(off(k), off(k + 1) - 0.15);
+            };
+            while (static_cast<int>(way.size()) < from + 4) tick(0, 0);
+            const int end = static_cast<int>(way.size()) - 2;
+            int best = from;
+            double least = miss(from);
+            for (int k = from + 1; k < end; ++k) {
+                const double m = miss(k);
+                if (m < least - 0.02) { least = m; best = k; }
+                else if (least < 0.5 && m > 1) break;  // already on the way to the next block
+            }
+            const int done = block + 1;
+            clicks.push_back({best, mouseKey(MouseLeft), true, 0});
+            clicks.push_back({best, mouseKey(MouseLeft), false, 0});
+            for (int k : {best, best + 1}) {
+                clicks.push_back({k, mouseKey(MouseRight), true, 0});
+                clicks.push_back({k, mouseKey(MouseRight), false, k > best ? done : 0});
+            }
+            if (done % kSeedsPerSlot == 0 && slots > 1) {
+                const Key slot = keyboardKey(static_cast<uint16_t>(kSlot1 + done / kSeedsPerSlot % slots));
+                clicks.push_back({best + 2, slot, true, 0});
+                clicks.push_back({best + 2, slot, false, 0});
+            }
+            from = best + 2;
+        }
+        out.insert(out.end(), clicks.begin(), clicks.end());
+        out.push_back({static_cast<int>(way.size()) - 1, {}, false, 0});  // the player stands still
+        std::stable_sort(out.begin(), out.end(), [](const Event& a, const Event& b) { return a.tick < b.tick; });
+        return out;
+    }
+
+    FieldGame& game_;
+    const int columns_, rows_;
+    FieldProgress& p_;
+    Spot here_;
+    Speed speed_;
+    bool usual_[2] = {};  // backward and sideways, forward: one of the speeds of the game
+    double turn_ = 0;
+    double lastForward_ = -1e9;
+    double moment_ = 0;
+    FieldEnd end_ = FieldEnd::Interrupted;
+};
 
 }  // namespace
 
-std::vector<FieldEvent> fieldPlan(int columns, int rows, Key sneak) {
-    std::vector<FieldEvent> plan;
-    int block = 1;
-    const int blocks = columns * rows;
-    auto tap = [&](double t, Key key) {
-        plan.push_back({t, key, true, block});
-        plan.push_back({t + kTapMs, key, false, block});
-    };
-    auto work = [&](double t) {
-        tap(t, mouseKey(MouseLeft));
-        tap(t + kPlantMs, mouseKey(MouseRight));
-        if (block % kSeedsPerSlot == 0 && block < blocks) tap(t + kSlotMs, keyboardKey(static_cast<uint16_t>(kSlot1 + block / kSeedsPerSlot)));
-        ++block;
-    };
-    // Works on the block under the player, walks `n` blocks and works on those in between.
-    // Returns the length of the walk.
-    double t = 300;
-    auto walk = [&](uint16_t key, int n, double length, int column) {
-        // A key that arrives close to a tick can miss it and make a walk one tick
-        // longer or shorter. Every column begins at another moment within a tick, so
-        // this happens to a few walks at most and does not add up.
-        double moment = std::fmod(column * 0.618034, 1) * kTickMs;
-        t += std::fmod(moment - std::fmod(t, kTickMs) + kTickMs, kTickMs);
-        work(t);
-        if (n == 0) return 0.0;
-        // The game counts a walk in whole ticks. Holding the key for whole ticks makes
-        // every walk equally long, whenever it begins.
-        double ticks = std::round((length + kCutoff) / kTickBlocks);
-        t += kWorkMs;
-        plan.push_back({t, keyboardKey(key), true, block});
-        for (int i = 1; i < n; ++i) work(t + i * kBlockMs + kLagMs - kPlantMs / 2);
-        t += ticks * kTickMs;
-        plan.push_back({t, keyboardKey(key), false, block});
-        t += kSettleMs;
-        return ticks * kTickBlocks - kCutoff;
-    };
+int fieldSlots(int columns, int rows) { return std::min((columns * rows + kSeedsPerSlot - 1) / kSeedsPerSlot, kMostSeedSlots); }
 
-    plan.push_back({0, sneak, true, block});
-    tap(0, keyboardKey(kSlot1));
-    double x = 0;  // from the first column; the next step to the right corrects the error so far
-    for (int c = 0; c < columns; ++c) {
-        if (rows > 1) walk(c % 2 ? kBack : kForward, rows - 1, rows - 1, c);
-        x += walk(kRight, c + 1 < columns ? 1 : 0, c + 1 - x, c);
-    }
-    t += kWorkMs;
-    plan.push_back({t, sneak, false, blocks});
-    std::stable_sort(plan.begin(), plan.end(), [](const FieldEvent& a, const FieldEvent& b) { return a.ms < b.ms; });
-    return plan;
+double fieldSeconds(int columns, int rows) {
+    const int blocks = columns * rows;
+    const double legs = rows == 1 ? 1 : std::ceil(columns / std::ceil(std::min<double>(rows, kLegBlocks) >= kLegBlocks ? 1.0 : static_cast<double>(kLegBlocks) / rows));
+    return 2.5 + (blocks - 1) / kWalk * kTickMs / 1000 + legs * 0.35;
 }
+
+bool parsePlace(const std::string& text, FieldPlace& p) {
+    const size_t at = text.find(" run tp @s ");
+    if (text.rfind("/execute in ", 0) != 0 || at == std::string::npos) return false;
+    double y, v[4];
+    if (std::sscanf(text.c_str() + at + 11, "%lf %lf %lf %lf %lf", &v[0], &y, &v[1], &v[2], &v[3]) != 5) return false;
+    for (double d : v)
+        if (!std::isfinite(d) || std::fabs(d) > 1e8) return false;
+    p = {v[0], v[1], v[2], v[3]};
+    return true;
+}
+
+FieldEnd workField(FieldGame& game, int columns, int rows, FieldProgress& progress) { return Worker(game, columns, rows, progress).run(); }
 
 }  // namespace mf
