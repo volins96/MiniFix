@@ -424,6 +424,25 @@ int wmain(int argc, wchar_t** argv) {
         userTap(F6);
         CHECK(waitFor([&] { return off(Tool::Background) && game.s->up[0] == 4; }, 500));
 
+        std::printf("  a field of 2 x 2 blocks\n");
+        b.field = true;
+        b.columns = b.rows = 2;
+        apply();
+        play();
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return off(Tool::Background); }, 9000) && engine.status(Tool::Background).hint == Hint::FieldDone && engine.status(Tool::Background).count == 4);
+        Sleep(50);
+        CHECK(game.s->down[0] == 4 && game.s->up[0] == 4 && game.s->down[1] == 4 && game.s->up[1] == 4);
+        for (WORD k : {0x02, 0x11, 0x1F, 0x20, 0x2A}) CHECK(game.s->keyDown[k] == 1 && game.s->keyUp[k] == 1);  // 1, W, S, D, Shift
+        CHECK(other.s->down[0] == 0 && other.s->keyDown[W] == 0 && GetForegroundWindow() == other.s->window);
+        play();
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return game.s->keyDown[W] == 1; }, 2000));
+        game.front();  // the way is lost
+        CHECK(waitFor([&] { return off(Tool::Background); }, 500) && engine.status(Tool::Background).hint == Hint::FieldLeft);
+        CHECK(waitFor([&] { return game.s->keyUp[W] == 1 && game.s->keyUp[0x2A] == 1; }, 300));
+        b.field = false;
+
         std::printf("  trial\n");
         b.steps = {{StepType::Wait, {}, Direction::Right, 5}, {StepType::Click, mouseKey(MouseRight), Direction::Right, 0.1, 0.5, 0.5}};
         apply();

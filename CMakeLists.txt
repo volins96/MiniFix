@@ -21,7 +21,7 @@ endif()
 enable_testing()
 
 # Settings, texts and calculations. Builds on every system.
-add_library(minifix_core STATIC src/core/i18n.cpp src/core/json.cpp src/core/model.cpp)
+add_library(minifix_core STATIC src/core/field.cpp src/core/i18n.cpp src/core/json.cpp src/core/model.cpp)
 add_executable(core_tests tests/core_tests.cpp)
 target_link_libraries(core_tests PRIVATE minifix_core)
 add_test(NAME core COMMAND core_tests)

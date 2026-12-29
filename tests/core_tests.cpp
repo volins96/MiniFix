@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "../src/core/field.h"
 #include "../src/core/json.h"
 #include "../src/core/model.h"
 #include "check.h"
@@ -46,6 +47,9 @@ static void settings() {
     p.background.exe = "clicker.exe";
     p.background.title = "Clicker";
     p.background.tried = BackgroundConfig::Worked;
+    p.background.field = true;
+    p.background.columns = 5;
+    p.background.rows = 12;
     p.background.steps = {{StepType::Wait, {}, Direction::Right, 1}, {StepType::Click, mouseKey(MouseRight), Direction::Right, 1.5, 0.25, 0.75, 1.5}};
     std::string text = settingsToText(s);
     Settings r;
@@ -83,12 +87,13 @@ static void sharedFiles() {
     // A file from somebody else can contain anything.
     CHECK(profileFromText("{\"minifix\":\"profile\",\"profile\":{\"mouse\":{\"autoCps\":99999,\"manualCps\":-5,\"button\":77,\"duty\":1e300,"
                           "\"hotkey\":\"mouse:1\"},\"afk\":{\"steps\":[{\"type\":0,\"key\":\"key:999999\"},{\"type\":3,\"seconds\":-1}],\"count\":0},"
-                          "\"background\":{\"tried\":9,\"steps\":[{\"type\":1,\"key\":\"mouse:1\"},{\"type\":1,\"key\":\"mouse:1\",\"x\":7,\"y\":0,\"after\":-4},{\"type\":2}]},"
+                          "\"background\":{\"tried\":9,\"columns\":500,\"rows\":0,\"steps\":[{\"type\":1,\"key\":\"mouse:1\"},{\"type\":1,\"key\":\"mouse:1\",\"x\":7,\"y\":0,\"after\":-4},{\"type\":2}]},"
                           "\"keyboard\":{\"macros\":[{\"id\":5,\"actions\":[{\"key\":\"key:0\"},{\"key\":\"key:17\",\"delay\":-9}]},{\"id\":5}]}}}", r));
     CHECK(r.mouse.autoCps == 100 && r.mouse.manualCps == kMinCps && r.mouse.button <= MouseMiddle && r.mouse.duty == 99);
     CHECK(!r.mouse.hotkey);  // the left button as a shortcut would lock the user out
     CHECK(r.afk.steps.size() == 1 && r.afk.steps[0].seconds == 0.1 && r.afk.count == 1);
     CHECK(r.background.steps.size() == 1 && r.background.steps[0].x == 1 && r.background.steps[0].after == 0 && r.background.tried == BackgroundConfig::Untried);  // no click without a place, no moves
+    CHECK(!r.background.field && r.background.columns == 16 && r.background.rows == 1);
     CHECK(r.keyboard.macros.size() == 2 && r.keyboard.macros[0].id != r.keyboard.macros[1].id);
     CHECK(r.keyboard.macros[0].actions.size() == 1 && r.keyboard.macros[0].actions[0].delay == 0);
 
@@ -123,6 +128,59 @@ static void speeds() {
     CHECK(k.totalMs() == 0);
 }
 
+// Walks the plan the way Minecraft moves a sneaking player, 20 times a second.
+// Returns the number of blocks that are not harvested and planted exactly once.
+static int walkField(int columns, int rows, double phase, double x, double y, double degrees, double delay) {
+    std::vector<FieldEvent> plan = fieldPlan(columns, rows);
+    std::vector<int> cut(static_cast<size_t>(columns * rows)), sown = cut, used(9);
+    std::vector<bool> empty(cut.size());
+    bool w = false, s = false, d = false, sneak = false;
+    double vx = 0, vy = 0, turn = degrees * 3.14159265358979 / 180;
+    int slot = 5, wrong = 0;
+    size_t next = 0;
+    for (double t = phase; next < plan.size() || t < plan.back().ms + 1000; t += 50) {
+        for (; next < plan.size() && plan[next].ms + delay <= t; ++next) {
+            const FieldEvent& e = plan[next];
+            if (e.key.type == Key::Mouse) {
+                if (!e.down) continue;
+                int c = static_cast<int>(std::floor(x)), r = static_cast<int>(std::floor(y));
+                if (c < 0 || r < 0 || c >= columns || r >= rows) { ++wrong; continue; }
+                size_t i = static_cast<size_t>(r * columns + c);
+                if (e.key.code == MouseLeft) { ++cut[i]; empty[i] = true; }
+                else if (empty[i]) { ++sown[i]; empty[i] = false; ++used[static_cast<size_t>(slot)]; }
+            } else if (e.key.code == 0x11) w = e.down;
+            else if (e.key.code == 0x1F) s = e.down;
+            else if (e.key.code == 0x20) d = e.down;
+            else if (e.key.code == 0x2A) sneak = e.down;
+            else if (e.down) slot = e.key.code - 0x02;
+        }
+        double a = 0.1 * 0.98 * (sneak ? 0.3 : 1), forward = (w - s) * a, side = d * a;
+        vx += side * std::cos(turn) + forward * std::sin(turn);
+        vy += forward * std::cos(turn) - side * std::sin(turn);
+        x += vx;
+        y += vy;
+        vx = std::fabs(vx * 0.546) < 0.003 ? 0 : vx * 0.546;
+        vy = std::fabs(vy * 0.546) < 0.003 ? 0 : vy * 0.546;
+    }
+    for (size_t i = 0; i < cut.size(); ++i) wrong += cut[i] != 1 || sown[i] != 1;
+    for (int i = 0; i < 9; ++i) wrong += used[static_cast<size_t>(i)] > kSeedsPerSlot;
+    return wrong + w + s + d + sneak;
+}
+
+static void fields() {
+    const int sizes[][2] = {{1, 1}, {1, 9}, {9, 1}, {2, 2}, {9, 9}, {8, 16}, {16, 16}};
+    for (auto& z : sizes) {
+        int worst = 0;
+        for (double phase = 0; phase < 50; phase += 3.7)
+            for (double off : {-0.15, 0.0, 0.15})
+                for (double turn : {-0.5, 0.0, 0.5})
+                    for (double delay : {0.0, 40.0}) worst = std::max(worst, walkField(z[0], z[1], phase, 0.5 + off, 0.5 - off, turn, delay));
+        std::printf("  field %d x %d: %d wrong blocks at worst\n", z[0], z[1], worst);
+        CHECK(worst == 0);
+    }
+    CHECK(fieldSlots(8, 8) == 1 && fieldSlots(9, 9) == 2 && fieldSlots(16, 16) == 4);
+}
+
 static void texts() {
     for (int s = 0; s < static_cast<int>(Str::Count); ++s) {
         for (int l = 0; l < static_cast<int>(Lang::Count); ++l) {
@@ -152,6 +210,7 @@ int main() {
     settings();
     sharedFiles();
     speeds();
+    fields();
     texts();
     versions();
     return testResult();

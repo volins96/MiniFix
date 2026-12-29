@@ -310,7 +310,7 @@ void App::unlock() {
 std::string App::backgroundProblem() const {
     const BackgroundConfig& b = background();
     if (b.exe.empty()) return t(Str::backNone);
-    if (!b.firstAction()) return t(Str::backNoSteps);
+    if (!b.field && !b.firstAction()) return t(Str::backNoSteps);
     GameWindow g = findGame(b.exe, b.title, chosenGame());
     if (g.several) return fill(t(Str::backSeveral), b.exe);
     if (!g.window) return fill(t(Str::backMissing), b.exe);
@@ -341,6 +341,7 @@ void App::toolsChanged() {
             tryAsk_ = true;
             if (!s_.sounds) testSound(false);  // the user is in another game and waits for it
         }
+        if (i == static_cast<int>(Tool::Background) && toolWas_[i] && !is && st.hint == Hint::FieldDone && !s_.sounds) testSound(false);
         toolWas_[i] = is;
         working |= st.state == RunState::Running;
     }

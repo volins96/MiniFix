@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Clicks and presses keys in a game that is not in front, while the user plays
 // another one. It pauses while the user is in that game.
+#include "../core/field.h"
 #include "../platform/window_input.h"
 #include "step_loop.h"
 
@@ -17,15 +18,18 @@ public:
     ~BackgroundMacro() override { stop(); }
 
 protected:
+    bool press(Key key, double x, double y) {
+        if (input_.press(key, x, y)) return true;
+        setHint(IsWindow(game_) ? Hint::GameBlocked : Hint::GameClosed);
+        requestStop();
+        return false;
+    }
+    void release(Key key) { input_.release(key); }
+
     void hold(const Step& s, double seconds) {
-        if (!wait(0)) return;
-        if (!input_.press(s.key, s.x, s.y)) {
-            setHint(IsWindow(game_) ? Hint::GameBlocked : Hint::GameClosed);
-            requestStop();
-            return;
-        }
+        if (!wait(0) || !press(s.key, s.x, s.y)) return;
         pause(seconds);
-        input_.release(s.key);
+        release(s.key);
     }
 
     void run(const Step& s) override {
@@ -36,9 +40,14 @@ protected:
     }
 
     bool step() override {
-        if (left_ && !wait(kLeaveMs)) return true;
-        left_ = false;
+        if (!settled()) return true;
         return StepLoop::step();
+    }
+
+    bool settled() {
+        if (left_ && !wait(kLeaveMs)) return false;
+        left_ = false;
+        return true;
     }
 
     const HWND game_;
@@ -102,9 +111,38 @@ private:
     Step first_;  // Wait if there is none
 };
 
+// Harvests and replants a field once. It only knows the time, so it cannot go on
+// after an interruption: the player may stand anywhere by then.
+class FieldRun final : public BackgroundMacro {
+public:
+    FieldRun(const BackgroundConfig& c, HWND game) : BackgroundMacro(c, game), plan_(fieldPlan(c.columns, c.rows)) {}
+    ~FieldRun() override { stop(); }
+
+private:
+    bool step() override {
+        if (!settled()) return true;
+        double start = now();
+        for (const FieldEvent& e : plan_) {
+            if (!waitUntil(start + e.ms)) {
+                if (hint() == Hint::GameFront || hint() == Hint::GameMinimized) setHint(Hint::FieldLeft);
+                requestStop();
+                return true;
+            }
+            setCount(e.block);
+            if (!e.down) release(e.key);
+            else if (!press(e.key, 0.5, 0.5)) return true;
+        }
+        setHint(Hint::FieldDone);
+        return false;
+    }
+
+    const std::vector<FieldEvent> plan_;
+};
+
 }  // namespace
 
 std::unique_ptr<Runner> makeBackgroundMacro(const BackgroundConfig& c, HWND game, bool trial) {
+    if (c.field) return std::make_unique<FieldRun>(c, game);
     if (trial) return std::make_unique<BackgroundTrial>(c, game);
     return std::make_unique<BackgroundMacro>(c, game);
 }

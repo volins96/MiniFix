@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../core/field.h"
 #include "../platform/keys.h"
 #include "../platform/system.h"
 #include "../version.h"
@@ -93,17 +94,20 @@ std::string App::statusText(Tool tool, const ToolStatus& st) const {
     if (tool == Tool::Background) {
         const BackgroundConfig& b = background();
         if (st.hint == Hint::GameClosed) return t(Str::backClosed);
+        if (st.hint == Hint::FieldLeft) return t(Str::fieldLeft);
+        if (st.hint == Hint::FieldDone) return t(Str::fieldDone);
         if (st.hint == Hint::GameBlocked) return fill(t(Str::backAdmin), b.exe);
         if (st.state == RunState::Off) {
             if (refused_ == static_cast<int>(tool)) {
                 std::string problem = backgroundProblem();
                 if (!problem.empty()) return problem;
             }
-            bool untried = b.tried == BackgroundConfig::Untried && !tryAsk_ && !b.exe.empty() && b.firstAction();
+            bool untried = b.tried == BackgroundConfig::Untried && !tryAsk_ && !b.exe.empty() && !b.field && b.firstAction();
             return t(Str::ready) + (untried ? ". " + t(Str::tryFirst) : "");
         }
         if (st.hint == Hint::GameMinimized) return t(Str::backMin);
         if (st.state == RunState::Waiting) return t(Str::backFront);
+        if (b.field) return t(Str::running) + ", " + t(Str::blockN) + " " + std::to_string(std::max(1LL, st.count)) + " / " + std::to_string(b.columns * b.rows) + ", " + formatClock(st.seconds);
         if (st.macroId == kTryRun) return st.count == 0 ? t(Str::tryGo) : t(Str::tryRun) + " " + std::to_string(st.count) + " / " + std::to_string(kTryCount);
         return t(Str::running) + ", " + t(Str::loopN) + " " + std::to_string(st.count) + ", " + formatClock(st.seconds);
     }
@@ -1030,6 +1034,71 @@ float App::gamePanel(float x, float y, float w, float minH) {
     return ui_.endPanel(p, cy);
 }
 
+// The size of the field on a grid with the way of the player, and what to do in the game.
+float App::fieldPanel(float x, float y, float w) {
+    BackgroundConfig& b = profile().background;
+    const int most = BackgroundConfig::kMaxField;
+    float half = (w - kGap) / 2, right = x + half + kGap;
+    float minH = std::max(ui_.naturalHeight(makeId("field")), ui_.naturalHeight(makeId("field.how")));
+    float bottom;
+    {
+        auto p = ui_.beginPanel(makeId("field"), x, y, half, minH);
+        float cy = p.cy + heading(t(Str::fieldSize), p.cx, p.cy, p.cw) + 12;
+        float c = std::floor(std::min(p.cw / static_cast<float>(most), 26.f)), side = c * static_cast<float>(most);
+        Rect grid{p.cx + std::floor((p.cw - side) / 2), cy, side, side};
+        Id id = makeId("field.grid");
+        ui_.area(id, grid, true, false);
+        if (ui_.activeId() == id && (ui_.ev.type == InputEvent::Press || ui_.ev.type == InputEvent::Drag)) {
+            int columns = clampTo(static_cast<int>(std::ceil((ui_.ev.x - grid.x) / c)), 1, most);
+            int rows = clampTo(static_cast<int>(std::ceil((grid.bottom() - ui_.ev.y) / c)), 1, most);
+            if (columns != b.columns || rows != b.rows) {
+                b.columns = columns;
+                b.rows = rows;
+                touched();
+            }
+        }
+        if (ui_.drawing) {
+            auto at = [&](int column, int row) { return Rect{grid.x + c * static_cast<float>(column), grid.bottom() - c * static_cast<float>(row + 1), c, c}; };
+            for (int i = 0; i < most; ++i)
+                for (int k = 0; k < most; ++k) gfx_.fill(at(i, k).inset(1, 1), i < b.columns && k < b.rows ? ui_.theme.accent : ui_.theme.input, 3);
+            const float line = 3, m = (c - line) / 2;
+            for (int i = 0; i < b.columns; ++i) {
+                Rect top = at(i, b.rows - 1), low = at(i, 0);
+                gfx_.fill({low.x + m, top.y + m, line, low.y - top.y + line}, ui_.theme.onAccent);
+                if (i + 1 < b.columns) gfx_.fill({low.x + m, (i % 2 ? low.y : top.y) + m, c + line, line}, ui_.theme.onAccent);
+            }
+            Rect start = at(0, 0), end = at(b.columns - 1, b.columns % 2 ? b.rows - 1 : 0);
+            gfx_.circle(end.x + c / 2, end.y + c / 2, 5, ui_.theme.onAccent);
+            gfx_.circle(start.x + c / 2, start.y + c / 2, c / 2 - 2, ui_.theme.onAccent);
+            gfx_.circle(start.x + c / 2, start.y + c / 2, c / 2 - 5, ui_.theme.ok);
+        }
+        cy += side + 8;
+        cy += ui_.label(t(Str::fieldStart), p.cx, cy, p.cw, ui_.theme.muted, kSmall) + 12;
+        float fw = 64, ww = ui_.widthOf(t(Str::fieldW)), hw = ui_.widthOf(t(Str::fieldH)), fx = p.cx;
+        if (ui_.drawing) gfx_.text(t(Str::fieldW), {fx, cy, ww + 2, 44}, ui_.theme.ink, {15});
+        fx += ww + 10;
+        number(makeId("field.columns"), {fx, cy, fw, 44}, b.columns, 1, most);
+        fx += fw + 20;
+        if (ui_.drawing) gfx_.text(t(Str::fieldH), {fx, cy, hw + 2, 44}, ui_.theme.ink, {15});
+        fx += hw + 10;
+        number(makeId("field.rows"), {fx, cy, fw, 44}, b.rows, 1, most);
+        cy += 44 + 10;
+        std::string info = std::to_string(b.columns * b.rows) + " " + t(Str::blockN) + ", " + t(Str::roughly) + " " + formatClock(fieldPlan(b.columns, b.rows).back().ms / 1000);
+        cy += ui_.label(info, p.cx, cy, p.cw, ui_.theme.muted, kSmall);
+        bottom = ui_.endPanel(p, cy);
+    }
+    auto p = ui_.beginPanel(makeId("field.how"), right, y, half, minH);
+    float cy = p.cy + heading(t(Str::fieldHow), p.cx, p.cy, p.cw) + 12;
+    const std::string how[] = {t(Str::field1), t(Str::field2), t(Str::field3), t(Str::field4), fill(t(Str::field5), std::to_string(fieldSlots(b.columns, b.rows))), t(Str::field6)};
+    int n = 0;
+    for (const std::string& s : how) {
+        if (ui_.drawing) gfx_.text(std::to_string(++n) + ".", {p.cx, cy, 22, 21}, ui_.theme.accentText, kBold);
+        cy += ui_.label(s, p.cx + 24, cy, p.cw - 24, ui_.theme.ink) + 10;
+    }
+    cy += 2 + ui_.label(t(Str::fieldNote), p.cx, cy + 2, p.cw, ui_.theme.muted, kSmall);
+    return std::max(bottom, ui_.endPanel(p, cy));
+}
+
 float App::tryPanel(float x, float y, float w) {
     auto p = ui_.beginPanel(makeId("try"), x, y, w);
     BackgroundConfig& b = profile().background;
@@ -1088,6 +1157,12 @@ float App::backgroundPage(float x, float y, float w) {
         float cy = p.cy + heading("Minecraft", p.cx, p.cy, p.cw) + 8;
         y = ui_.endPanel(p, cy + ui_.label(t(Str::backMc), p.cx, cy, p.cw, ui_.theme.ink)) + kGap;
     }
+
+    float sh = 0;
+    int mode = ui_.segments(makeId("back.mode"), x, y, w, {t(Str::steps), t(Str::field)}, b.field, &sh);
+    if (mode >= 0) { b.field = mode == 1; touched(); }
+    y += sh + kGap;
+    if (b.field) return fieldPanel(x, y, w);
 
     minH = std::max(ui_.naturalHeight(makeId("steps")), ui_.naturalHeight(makeId("loop")));
     float c = stepsPanel(b, true, x, y, half, minH), d = loopPanel(b, right, y, half, minH);

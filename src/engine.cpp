@@ -26,7 +26,7 @@ std::unique_ptr<Runner> Engine::make(Tool tool, int macroId) const {
         case Tool::AntiAfk: return profile_.afk.steps.empty() ? nullptr : makeAntiAfk(profile_.afk, profile_.lock);
         case Tool::Background: {
             const BackgroundConfig& c = profile_.background;
-            if (!c.firstAction()) return nullptr;
+            if (!c.field && !c.firstAction()) return nullptr;
             HWND game = findGame(c.exe, c.title, reinterpret_cast<HWND>(static_cast<UINT_PTR>(c.window))).window;
             return game && !blocksInput(game) ? makeBackgroundMacro(c, game, macroId == kTryRun) : nullptr;
         }

@@ -371,6 +371,21 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
         }
         quit(process);
     }
+
+    // The field.
+    s.profile().background.field = true;
+    s.profile().background.exe = "javaw.exe";
+    for (Lang lang : {Lang::Russian, Lang::Turkish}) {
+        s.lang = lang;
+        CHECK(writeFile(settings, settingsToText(s)));
+        process = start(exe);
+        click(130, 420);
+        if (lang == Lang::Turkish) shot(L"55-field");
+        toEnd();
+        shot(lang == Lang::Turkish ? L"56-field-end" : L"57-field-russian");
+        if (lang == Lang::Russian) quit(process);
+    }
+    quit(process);
     DestroyWindow(front);
     DestroyWindow(game);
 }

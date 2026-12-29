@@ -172,6 +172,9 @@ static Json profileJson(const Profile& p) {
 
     j.set("afk", loopJson(p.afk));
     Json b = loopJson(p.background);
+    b.set("field", p.background.field);
+    b.set("columns", p.background.columns);
+    b.set("rows", p.background.rows);
     b.set("exe", p.background.exe);
     b.set("title", p.background.title);
     b.set("tried", static_cast<int>(p.background.tried));
@@ -346,6 +349,9 @@ static Profile readProfile(const Json& j) {
     readLoop(j["afk"], p.afk, false);
     const Json& b = j["background"];
     readLoop(b, p.background, true);
+    p.background.field = b["field"].asBool(false);
+    p.background.columns = integer(b["columns"], 9, 1, BackgroundConfig::kMaxField);
+    p.background.rows = integer(b["rows"], 9, 1, BackgroundConfig::kMaxField);
     p.background.exe = name(b["exe"], "");
     p.background.title = name(b["title"], "");
     p.background.tried = choice(b["tried"], BackgroundConfig::Untried, BackgroundConfig::Failed);

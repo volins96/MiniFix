@@ -16,7 +16,7 @@ namespace mf {
 enum class RunState { Off, Waiting, Running };
 
 // Why the background macro waits or has stopped.
-enum class Hint { None, GameFront, GameMinimized, GameClosed, GameBlocked, TryDone };
+enum class Hint { None, GameFront, GameMinimized, GameClosed, GameBlocked, TryDone, FieldDone, FieldLeft };
 constexpr int kTryCount = 10;  // clicks or keys of one trial
 
 class Runner {
