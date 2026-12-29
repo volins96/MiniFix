@@ -69,6 +69,8 @@ public:
             // Nothing is wrong, the user only went to another window: walk on from right there.
             while (leg == Leg::KeysLost) {
                 if (p_.next >= columns_ * rows_) return FieldEnd::Done;
+                // Clicks in a menu would press its buttons: first see whether the player still walks.
+                if (lost_ == FieldGame::Lost::Menu && !measureSpeed(true)) return end_;
                 if (!takeSeeds() || (!onTheWay(p_.next) && !goTo(target(p_.next)))) return end_;
                 leg = workLeg(p_.next);
             }
@@ -183,10 +185,10 @@ private:
     }
 
     // Like waitUntil(), but ends early when the game lets go of its keys.
-    bool waitOnTheWay(double ms, bool& lost) {
-        for (lost = false; !lost;) {
+    bool waitOnTheWay(double ms) {
+        for (lost_ = FieldGame::Lost::No; lost_ == FieldGame::Lost::No;) {
             if (!game_.waitUntil(std::min(ms, game_.now() + kWatchMs))) return stop(FieldEnd::Interrupted);
-            lost = game_.lostKeys();
+            lost_ = game_.lostKeys();
             if (game_.now() >= ms) break;
         }
         return true;
@@ -246,6 +248,8 @@ private:
             for (double usual : {1.0, 1.2, 1.3, 1.4})
                 if (!again && std::fabs(way / kWalk / usual - 1) < 0.015) speed[k] = usual * kWalk, usual_[k] = true;
             found[k].push_back(way);
+            // Neither forward nor back: a menu is open, or the game stands still.
+            if (i == 1 && found[0].size() + found[1].size() == 2 && std::max(found[0][0], found[1][0]) < 0.01) break;
             if (speed[k] || found[k].size() < 3) continue;
             std::sort(found[k].begin(), found[k].end());
             const double middle = found[k][found[k].size() / 2];
@@ -292,14 +296,15 @@ private:
         const auto w = std::find_if(events.begin(), events.end(), [](const Event& e) { return e.key == keyboardKey(kForward) && e.down; });
         if (w != events.end() && !game_.waitUntil(lastForward_ + (kSprintTicks - w->tick) * kTickMs)) return stop(FieldEnd::Interrupted), Leg::Ended;
         if (!atMoment()) return Leg::Ended;
-        game_.lostKeys();  // before this leg
+        // Nothing was held between the legs, so only a menu matters.
+        lost_ = game_.lostKeys();
+        if (lost_ == FieldGame::Lost::Menu) return keysLost(first);
         const double start = game_.now();
         int sure = first, nextLook = first + kFirstLook;
         for (size_t i = 0; i < events.size(); ++i) {
             const Event& e = events[i];
-            bool lost;
-            if (!waitOnTheWay(start + e.tick * kTickMs, lost)) return Leg::Ended;
-            if (lost) return keysLost(sure);
+            if (!waitOnTheWay(start + e.tick * kTickMs)) return Leg::Ended;
+            if (lost_ != FieldGame::Lost::No) return keysLost(sure);
             if (e.key && !send(e.key, e.down)) return Leg::Ended;
             if (e.key.type == Key::Keyboard && e.down && e.key.code >= kSlot1 && e.key.code < kSlot1 + kMostSeedSlots) slot_ = e.key.code - kSlot1;
             if (e.key == keyboardKey(kForward) && e.down) lastForward_ = game_.now();
@@ -463,6 +468,7 @@ private:
     double turn_ = 0;
     int slot_ = -1;      // in the hand; -1: not known
     int legFirst_ = 0;
+    FieldGame::Lost lost_ = FieldGame::Lost::No;
     double lastForward_ = -1e9;
     double moment_ = 0;
     FieldEnd end_ = FieldEnd::Interrupted;

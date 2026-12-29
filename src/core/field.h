@@ -42,8 +42,10 @@ public:
     virtual bool waitUntil(double ms) = 0;
     virtual bool key(Key key, bool down) = 0;
     virtual bool place(FieldPlace& place, bool& known) = 0;
-    // True once after the game has let go of its keys, because the user left its window.
-    virtual bool lostKeys() = 0;
+    // Once after the game has let go of its keys: the user left its window, or
+    // pressed Esc in it, so that a menu may be open now.
+    enum class Lost { No, Left, Menu };
+    virtual Lost lostKeys() = 0;
     virtual void progress(int block) = 0;
 };
 

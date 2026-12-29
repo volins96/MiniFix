@@ -342,6 +342,15 @@ void App::toolsChanged() {
             if (!s_.sounds) testSound(false);  // the user is in another game and waits for it
         }
         if (i == static_cast<int>(Tool::Background) && toolWas_[i] && !is && st.hint >= Hint::FieldDone && !s_.sounds) testSound(false);
+        if (i == static_cast<int>(Tool::Background)) {
+            // The field cannot go on by itself, and the user is in another game.
+            const bool trouble = is && st.hint > Hint::FieldDone;
+            if (trouble && !fieldTrouble_) {
+                testSound(false);
+                if (GetForegroundWindow() != window_) balloon(statusText(Tool::Background, st));
+            }
+            fieldTrouble_ = trouble;
+        }
         toolWas_[i] = is;
         working |= st.state == RunState::Running;
     }

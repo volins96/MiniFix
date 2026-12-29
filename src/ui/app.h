@@ -154,6 +154,7 @@ private:
     bool adminSeen_ = false, adminFront_ = false;
     int refused_ = -1;         // tool whose shortcut did nothing because of the window lock
     ULONGLONG refusedAt_ = 0;  // last time the user was told
+    bool fieldTrouble_ = false;
     int toolWas_[kToolCount]{};  // 0: off, otherwise 1 + macro id
     bool bell_ = false, visible_ = false, saveWarned_ = false, startsWithWindows_ = false;
     bool pointerOnMax_ = false, pressedOnMax_ = false;

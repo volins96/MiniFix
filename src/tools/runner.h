@@ -54,6 +54,7 @@ protected:
     bool mouseMayClick();
     void setCount(long long n) { count_ = n; }
     void setHint(Hint h) { hint_ = h; }
+    void notify() { if (changed_) changed_(); }  // the hint is worth telling the user
 
     // May the tool work now? Asked before everything it sends.
     virtual bool allowed();

@@ -27,7 +27,7 @@ struct Shared {
     LONGLONG clickTime[4096];
     LONG clickTimes;
     // A little Minecraft with a field of 4 x 3 blocks, north and east of 0, 1.
-    LONG playing, cut[12], sown[12];
+    LONG playing, menu, menuClicks, cut[12], sown[12];
     double x, z, yaw;
 };
 
@@ -70,8 +70,13 @@ static void playMinecraft() {
         }
         int column = static_cast<int>(std::floor(s.x)), row = static_cast<int>(std::floor(1 - s.z));
         int at = column >= 0 && column < 4 && row >= 0 && row < 3 ? row * 4 + column : -1;
+        if (s.menu) at = -1;
         if (at >= 0 && lefts && ripe[at]) { ripe[at] = false; ++s.cut[at]; }
         if (at >= 0 && rights && !ripe[at]) { ripe[at] = true; ++s.sown[at]; }
+        if (s.menu) {
+            s.menuClicks += lefts;
+            for (auto& held : g_held) held = false;
+        }
         double ahead = g_held[0x11] - g_held[0x1F], side = g_held[0x20] - g_held[0x1E];
         double a = ahead && side ? 0.0707 : 0.098, turn = s.yaw * 3.14159265358979 / 180;
         vx += a * (-ahead * std::sin(turn) - side * std::cos(turn));
@@ -108,6 +113,7 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             if (!(lp >> 30 & 1)) {
                 ++s.keyDown[scan];
                 g_held[scan] = true;
+                if (scan == 1 && s.playing) s.menu = !s.menu;  // Esc
                 if (scan == 0x2E && g_held[0x3D] && s.playing) copyPlace(w);
                 if (s.orderCount < 64) s.order[s.orderCount++] = scan;
             }
@@ -598,6 +604,22 @@ int wmain(int argc, wchar_t** argv) {
             good = engine.status(Tool::Background).hint == Hint::FieldDone && game.s->down[0] - before <= 11 && std::fabs(game.s->z + 10.5) < 0.5;
         }
         CHECK(good && other.s->down[0] == 0 && other.s->keyDown[W] == 0);
+
+        std::printf("  the user opens the menu of the game and leaves it\n");
+        play();
+        game.s->x = game.s->z = 0.5;
+        game.s->yaw = 180;
+        game.s->playing = 1;
+        game.front();
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return engine.status(Tool::Background).count >= 5; }, 15000));
+        userTap(1);  // Esc
+        CHECK(waitFor([&] { return game.s->menu == 1; }, 500));
+        Sleep(1000);
+        other.front();
+        CHECK(waitFor([&] { return off(Tool::Background); }, 40000) && engine.status(Tool::Background).hint == Hint::FieldDone);
+        std::printf("  menu %ld, %ld clicks in it, player at %.2f %.2f\n", game.s->menu, game.s->menuClicks, game.s->x, game.s->z);
+        CHECK(game.s->menu == 0 && game.s->menuClicks <= 2 && std::fabs(game.s->z + 10.5) < 0.5);
         b.columns = 4;
         b.rows = 3;
         apply();
