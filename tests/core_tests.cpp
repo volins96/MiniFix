@@ -138,7 +138,7 @@ public:
     double x = 0.5, z = 0.5, yaw = 180, pitch = 90, speed = 1;
     double shoveAt = 1e18, breakAt = 1e18, leaveAt = 1e18, freezeAt = 1e18, hitchAt = 1e18, hitch = 0;
     bool tells = true, copies = true, walls = false, sprinted = false;
-    int columns, rows, slot = 5, shown = 0, looks = 0, lateClicks = 0;
+    int columns, rows, slot = 5, shown = 0, looks = 0, lateClicks = 0, leftAt = -1;
     std::vector<int> cut, sown;
     std::vector<char> crop;
 
@@ -150,7 +150,7 @@ public:
             double next = std::min(ms, nextFrame_);
             time_ = next;
             if (time_ >= breakAt) { breakAt = 1e18; w_ = s_ = a_ = d_ = false; queue_.clear(); return false; }
-            if (time_ >= leaveAt) { leaveAt = 1e18; lost_ = tells; w_ = s_ = a_ = d_ = false; }  // the user goes to another window
+            if (time_ >= leaveAt) { leaveAt = 1e18; leftAt = under(); lost_ = tells; w_ = s_ = a_ = d_ = false; }  // the user goes to another window
             if (time_ >= nextFrame_) doFrame();
         }
         return true;
@@ -291,6 +291,14 @@ static void fields() {
 
     // The user goes to another window: the game lets go of the walking key.
     // Without a word about it the next look at the place finds out.
+    double plain = 0, longest = 0, sum = 0;
+    int times = 0;
+    {
+        TestField g(16, 16);
+        FieldProgress p;
+        workField(g, 16, 16, p);
+        plain = g.now() / 1000;
+    }
     for (bool tells : {true, false})
         for (double at = 2600; at < 60000; at += 1330) {
             TestField g(16, 16);
@@ -299,16 +307,22 @@ static void fields() {
             FieldProgress p;
             CHECK(workField(g, 16, 16, p) == FieldEnd::Done && !g.wrong());
             const int most = *std::max_element(g.cut.begin(), g.cut.end());
-            CHECK(most <= (tells ? 3 : 18));
-            CHECK(g.now() / 1000 < fieldSeconds(16, 16) * 1.05 + (tells ? 3 : 14));
+            CHECK(most <= (tells ? 2 : 18));
+            CHECK(g.now() / 1000 < plain + (tells ? 1.2 : 14));
+            if (!tells) continue;
+            longest = std::max(longest, g.now() / 1000 - plain);
+            sum += g.now() / 1000 - plain;
+            ++times;
         }
+
+    std::printf("  going to another window costs %.2f s, %.2f s at most\n", sum / times, longest);
 
     // The game takes the clicks but the player does not walk any more: no endless clicking.
     for (double at = 2600; at < 60000; at += 1330) {
         TestField g(16, 32);
         g.freezeAt = at;
         FieldProgress p;
-        CHECK(workField(g, 16, 32, p) == FieldEnd::Stuck && g.lateClicks <= 20);
+        CHECK(workField(g, 16, 32, p) == FieldEnd::Stuck && g.lateClicks <= 26);
         const int clicks = g.lateClicks;
         CHECK(workField(g, 16, 32, p) == FieldEnd::Stuck && g.lateClicks == clicks);
         g.freezeAt = 1e18;

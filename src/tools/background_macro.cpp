@@ -158,9 +158,9 @@ private:
         }
         // The user may be looking around in the game. Give them time to turn back.
         const bool begun = progress_.next > 0 && end != FieldEnd::Done;
-        if (progress_.next != lastNext_) tries_ = 0;
+        if (progress_.next != lastNext_) troubleSince_ = now();
         lastNext_ = progress_.next;
-        if (begun && ++tries_ <= kFieldTries) {
+        if (begun && now() - troubleSince_ < kFieldTryMs) {
             waitingFor_ = why;
             wait(kFieldPauseMs);
             return true;
@@ -215,14 +215,15 @@ private:
         return wait(0);
     }
 
-    static constexpr int kFieldTries = 30;
-    static constexpr double kFieldPauseMs = 2000;
+    static constexpr double kFieldTryMs = 60000;
+    static constexpr double kFieldPauseMs = 500;
 
     const int columns_, rows_;
     FieldProgress& progress_;
     ClipboardLoan clipboard_;
     std::atomic<Hint> waitingFor_{Hint::None};
-    int tries_ = 0, lastNext_ = -1;
+    int lastNext_ = -1;
+    double troubleSince_ = 0;
 };
 
 }  // namespace

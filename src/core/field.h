@@ -29,6 +29,9 @@ struct FieldProgress {
     double x = 0, z = 0;        // the middle of the first block
     int face = 0;               // quarter turns
     int next = 0;               // the first block that is not done
+    // How the player walks, measured once: blocks per tick, and the moment within a tick
+    // at which keys arrive in time.
+    double forward = 0, other = 0, moment = 0;
 };
 
 // What the field needs from the game. Everything returns false when interrupted.
