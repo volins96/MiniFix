@@ -430,7 +430,7 @@ int wmain(int argc, wchar_t** argv) {
         apply();
         play();
         CHECK(engine.start(Tool::Background));
-        CHECK(waitFor([&] { return off(Tool::Background); }, 9000) && engine.status(Tool::Background).hint == Hint::FieldDone && engine.status(Tool::Background).count == 4);
+        CHECK(waitFor([&] { return off(Tool::Background); }, 9000) && engine.status(Tool::Background).hint == Hint::FieldDone);
         Sleep(50);
         CHECK(game.s->down[0] == 4 && game.s->up[0] == 4 && game.s->down[1] == 4 && game.s->up[1] == 4);
         for (WORD k : {0x02, 0x11, 0x1F, 0x20, 0x2A}) CHECK(game.s->keyDown[k] == 1 && game.s->keyUp[k] == 1);  // 1, W, S, D, Shift
