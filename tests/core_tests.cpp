@@ -42,16 +42,15 @@ static void settings() {
     p.keyboard.current().hotkey = keyboardKey(kScanPause);
     p.afk.steps = {{StepType::Move, {}, Direction::Up, 0.5}, {StepType::Click, mouseKey(MouseMiddle), Direction::Left, 1}};
     p.lock = {true, "javaw.exe", "Minecraft", true};
-    CHECK(p.background.loop == LoopMode::Unlimited && p.background.gap == 1 && !p.background.firstAction());
+    CHECK(p.background.loop == LoopMode::Unlimited && p.background.gap == 0 && !p.background.firstAction());
     p.background.exe = "clicker.exe";
     p.background.title = "Clicker";
     p.background.tried = BackgroundConfig::Worked;
-    p.background.holdButton = true;
-    p.background.steps = {{StepType::Wait, {}, Direction::Right, 1}, {StepType::Click, mouseKey(MouseRight), Direction::Right, 0.1, 0.25, 0.75}};
+    p.background.steps = {{StepType::Wait, {}, Direction::Right, 1}, {StepType::Click, mouseKey(MouseRight), Direction::Right, 1.5, 0.25, 0.75, 1.5}};
     std::string text = settingsToText(s);
     Settings r;
     CHECK(settingsFromText(text, r));
-    CHECK(settingsToText(r) == text && r.profile().background.holdButton);
+    CHECK(settingsToText(r) == text && r.profile().background.firstAction()->after == 1.5 && r.profile().background.loopSeconds() == 4);
     CHECK(r.profile().background.firstAction()->x == 0.25 && r.profile().background.firstAction()->y == 0.75 && r.profile().afk.steps[1].x == -1);
     CHECK(r.profile().name == p.name && r.profile().mouse.manualCps == 33.5);
     CHECK(r.profile().keyboard.current().hotkey == keyboardKey(kScanPause));
@@ -84,12 +83,12 @@ static void sharedFiles() {
     // A file from somebody else can contain anything.
     CHECK(profileFromText("{\"minifix\":\"profile\",\"profile\":{\"mouse\":{\"autoCps\":99999,\"manualCps\":-5,\"button\":77,\"duty\":1e300,"
                           "\"hotkey\":\"mouse:1\"},\"afk\":{\"steps\":[{\"type\":0,\"key\":\"key:999999\"},{\"type\":3,\"seconds\":-1}],\"count\":0},"
-                          "\"background\":{\"tried\":9,\"steps\":[{\"type\":1,\"key\":\"mouse:1\"},{\"type\":1,\"key\":\"mouse:1\",\"x\":7,\"y\":0},{\"type\":2}]},"
+                          "\"background\":{\"tried\":9,\"steps\":[{\"type\":1,\"key\":\"mouse:1\"},{\"type\":1,\"key\":\"mouse:1\",\"x\":7,\"y\":0,\"after\":-4},{\"type\":2}]},"
                           "\"keyboard\":{\"macros\":[{\"id\":5,\"actions\":[{\"key\":\"key:0\"},{\"key\":\"key:17\",\"delay\":-9}]},{\"id\":5}]}}}", r));
     CHECK(r.mouse.autoCps == 100 && r.mouse.manualCps == kMinCps && r.mouse.button <= MouseMiddle && r.mouse.duty == 99);
     CHECK(!r.mouse.hotkey);  // the left button as a shortcut would lock the user out
     CHECK(r.afk.steps.size() == 1 && r.afk.steps[0].seconds == 0.1 && r.afk.count == 1);
-    CHECK(r.background.steps.size() == 1 && r.background.steps[0].x == 1 && r.background.tried == BackgroundConfig::Untried);  // no click without a place, no moves
+    CHECK(r.background.steps.size() == 1 && r.background.steps[0].x == 1 && r.background.steps[0].after == 0 && r.background.tried == BackgroundConfig::Untried);  // no click without a place, no moves
     CHECK(r.keyboard.macros.size() == 2 && r.keyboard.macros[0].id != r.keyboard.macros[1].id);
     CHECK(r.keyboard.macros[0].actions.size() == 1 && r.keyboard.macros[0].actions[0].delay == 0);
 

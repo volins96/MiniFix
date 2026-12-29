@@ -299,7 +299,7 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     int h = rc.bottom * 96 / static_cast<int>(GetDpiForWindow(g_window)), half = (w - 304) / 2;
     toEnd();
     shot(L"47-before-place");
-    click(389, h - 213);  // show the place
+    click(389, h - 338);  // show the place
     POINT place{200, 100};
     ClientToScreen(game, &place);
     pump(500);  // the game comes to the front first
@@ -311,6 +311,9 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     picture(L"48-place", {0, 0}, {GetSystemMetrics(SM_CXSCREEN), 700});
     pump(4500);
     shot(L"49-place-saved");
+    click(300, h - 286);  // hold instead of clicking
+    toEnd();
+    shot(L"54-hold");
     click(262 + half - 120, h - 161);  // add
     g_clicks = 0;
     click(w - 110, h - 69);  // try
@@ -320,7 +323,7 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     CHECK(GetForegroundWindow() == front);
     pump(2000);
     CHECK(g_clicks == 0);
-    pump(8500);
+    pump(22500);
     std::printf("clicks in the back: %ld\n", g_clicks);
     CHECK(g_clicks == 10 && GetForegroundWindow() == front);
     ShowWindow(front, SW_HIDE);
@@ -332,14 +335,13 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     Sleep(1200);
     toEnd();
     shot(L"52-answered");
-    click(786, h - 234);  // hold instead of clicking
-    shot(L"54-hold");
     quit(process);
     std::string text;
     Settings r;
     CHECK(readFile(settings, text) && settingsFromText(text, r));
     const BackgroundConfig& b = r.profile().background;
-    CHECK(b.tried == BackgroundConfig::Worked && b.steps.size() == 1 && b.holdButton);
+    CHECK(b.tried == BackgroundConfig::Worked && b.steps.size() == 1);
+    CHECK(b.steps.size() == 1 && b.steps[0].seconds == 1 && b.steps[0].after == 1);
     CHECK(b.hotkey == keyboardKey(0x57) && r.profile().keyboard.current().hotkey == before.profile().keyboard.current().hotkey);
     GetClientRect(game, &rc);
     CHECK(b.steps.size() == 1 && std::abs(b.steps[0].x * rc.right - 200) < 2 && std::abs(b.steps[0].y * rc.bottom - 100) < 2);
@@ -347,7 +349,7 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     // The rest of the page, filled in.
     s.profile().background.exe = "javaw.exe";
     s.profile().background.title = "Minecraft 1.21.11";
-    s.profile().background.steps = {{StepType::Click, mouseKey(MouseLeft), Direction::Right, 0.1, 0.5, 0.5}, {StepType::Wait, {}, Direction::Right, 1}, {StepType::HoldKey, keyboardKey(0x39), Direction::Right, 0.2}};
+    s.profile().background.steps = {{StepType::Click, mouseKey(MouseLeft), Direction::Right, 2.25, 0.5, 0.5, 1.5}, {StepType::Wait, {}, Direction::Right, 1}, {StepType::HoldKey, keyboardKey(0x39), Direction::Right, 0.1, -1, -1, 0.5}};
     for (Lang lang : {Lang::Turkish, Lang::Russian}) {
         s.lang = lang;
         s.profile().background.tried = lang == Lang::Turkish ? BackgroundConfig::Worked : BackgroundConfig::Failed;
@@ -615,14 +617,14 @@ int wmain(int argc, wchar_t** argv) {
     quit(process);
     CHECK(readFile(settings, text) && settingsFromText(text, s));
     CHECK(s.profile().lock.on && s.profile().lock.exe == "game.exe");
-    for (Profile& p : s.profiles) p.mouse.holdButton = p.background.holdButton = true;  // the same for holding the button
+    for (Profile& p : s.profiles) p.mouse.holdButton = true;  // the same for holding the button
     CHECK(writeFile(settings, settingsToText(s)));
     process = start(argv[1]);
     shot(L"26-lock-after-restart");
     quit(process);
     CHECK(readFile(settings, text) && settingsFromText(text, s));
     CHECK(!s.profile().lock.on && s.profile().lock.exe == "game.exe");
-    for (const Profile& p : s.profiles) CHECK(!p.mouse.holdButton && !p.background.holdButton);
+    for (const Profile& p : s.profiles) CHECK(!p.mouse.holdButton);
 
     // A damaged settings file: everything comes back from the backup.
     s.lang = Lang::Turkish;

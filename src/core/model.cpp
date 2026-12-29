@@ -50,7 +50,7 @@ Macro& KeyboardConfig::add(Macro m) {
 
 double AfkConfig::loopSeconds() const {
     double sum = gap;
-    for (const Step& s : steps) sum += s.seconds;
+    for (const Step& s : steps) sum += s.seconds + s.after;
     return sum;
 }
 
@@ -138,6 +138,7 @@ static Json loopJson(const AfkConfig& c) {
             x.set("x", s.x);
             x.set("y", s.y);
         }
+        if (s.after > 0) x.set("after", s.after);
         steps.push(x);
     }
     a.set("steps", steps);
@@ -174,7 +175,6 @@ static Json profileJson(const Profile& p) {
     b.set("exe", p.background.exe);
     b.set("title", p.background.title);
     b.set("tried", static_cast<int>(p.background.tried));
-    b.set("holdButton", p.background.holdButton);
     j.set("background", b);
 
     Json l = Json::object();
@@ -310,6 +310,7 @@ static void readLoop(const Json& a, AfkConfig& c, bool background) {
             if (s.x < 0 || s.y < 0) continue;  // a click without a place
         }
         if (background && s.type == StepType::Move) continue;
+        if (background && s.type != StepType::Wait) s.after = num(x["after"], 0, 0, 3600);
         bool ok = s.type == StepType::HoldKey ? s.key.type == Key::Keyboard : s.type != StepType::Click || s.key.type == Key::Mouse;
         if (ok && c.steps.size() < kMaxSteps) c.steps.push_back(s);
     }
@@ -347,7 +348,6 @@ static Profile readProfile(const Json& j) {
     readLoop(b, p.background, true);
     p.background.exe = name(b["exe"], "");
     p.background.title = name(b["title"], "");
-    p.background.holdButton = b["holdButton"].asBool(false);
     p.background.tried = choice(b["tried"], BackgroundConfig::Untried, BackgroundConfig::Failed);
 
     const Json& l = j["lock"];

@@ -94,7 +94,8 @@ struct Step {
     Key key;  // HoldKey: keyboard key, Click: mouse button
     Direction dir = Direction::Right;
     double seconds = 1;
-    double x = -1, y = -1;  // background clicks: share of the game window
+    double x = -1, y = -1;  // Auto-Farm clicks: share of the game window
+    double after = 0;  // Auto-Farm: seconds to wait after letting go
 };
 
 enum class LoopMode { Count, Duration, Unlimited };
@@ -110,12 +111,14 @@ struct AfkConfig {
     double loopSeconds() const;
 };
 
-// Repeats its steps in a window that is not in front.
+constexpr double kTapSeconds = 0.1;  // a short click or key press
+
+// Auto-Farm: repeats its steps in a window that is not in front.
 struct BackgroundConfig : AfkConfig {
     enum Tried { Untried, Worked, Disturbed, Failed };
 
     BackgroundConfig() {
-        gap = 1;
+        gap = 0;  // every step has a wait of its own
         loop = LoopMode::Unlimited;
     }
     const Step* firstAction() const;  // the first click or key
@@ -123,7 +126,6 @@ struct BackgroundConfig : AfkConfig {
     std::string exe;
     std::string title;    // tells several windows of one program apart
     uint64_t window = 0;  // the chosen window, only until the program closes
-    bool holdButton = false;  // keep the first click or key down instead of repeating the steps
     Tried tried = Untried;  // what the user said after a trial in this game
 };
 

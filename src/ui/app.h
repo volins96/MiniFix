@@ -103,7 +103,6 @@ private:
     float stepsPanel(AfkConfig& f, bool background, float x, float y, float w, float minH);
     float loopPanel(AfkConfig& f, float x, float y, float w, float minH);
     float gamePanel(float x, float y, float w, float minH);
-    float backHoldPanel(float x, float y, float w, float minH);
     float tryPanel(float x, float y, float w);
     float hotkeyPanel(Tool tool, float x, float y, float w, float minH);
     float lockPanel(float x, float y, float w, float minH);
@@ -130,7 +129,8 @@ private:
     std::string buttonName(uint16_t button) const;
     std::string actionName(Key key) const;
     std::string spotText(const Step& s) const;
-    std::string stepText(const Step& s) const;
+    std::string stepText(const Step& s, bool background) const;
+    std::string stepTiming(const Step& s) const;
     std::string statusText(Tool tool, const ToolStatus& st) const;
     Theme theme() const;
 
@@ -166,7 +166,8 @@ private:
     struct { int delay = 0; bool mouse = false; Key key; uint16_t button = MouseLeft; } edit_;
     Step newStep_{StepType::HoldKey, {}, Direction::Right, 1};
     uint16_t stepButton_ = MouseLeft;
-    Step newBackStep_{StepType::Click, {}, Direction::Right, 0.1};
+    Step newBackStep_{StepType::Click, {}, Direction::Right, 1, -1, -1, 1};
+    bool newBackHold_ = false;  // hold for newBackStep_.seconds instead of a short press
     int spotLeft_ = 0;         // seconds until the place under the mouse is taken
     HWND spotHint_ = nullptr;  // tells them above the game
     bool tryAsk_ = false;      // a trial has ended, how was it?

@@ -66,11 +66,11 @@ std::string App::actionName(Key key) const {
 // Where a background click goes, as shares of the game window.
 std::string App::spotText(const Step& s) const { return "X " + num(s.x * 100, 0) + "%, Y " + num(s.y * 100, 0) + "%"; }
 
-std::string App::stepText(const Step& s) const {
+std::string App::stepText(const Step& s, bool background) const {
     static const Str dirs[] = {Str::mL, Str::mR, Str::mU, Str::mD};
     std::string x;
     switch (s.type) {
-        case StepType::HoldKey: x = t(Str::sKey) + ": " + keyName(s.key); break;
+        case StepType::HoldKey: x = t(background ? Str::sPress : Str::sKey) + ": " + keyName(s.key); break;
         case StepType::Click:
             x = t(Str::sClick) + ": " + buttonName(s.key.code);
             if (s.x >= 0) x += " (" + spotText(s) + ")";
@@ -78,7 +78,14 @@ std::string App::stepText(const Step& s) const {
         case StepType::Move: x = t(Str::sMove) + ": " + t(dirs[static_cast<int>(s.dir)]); break;
         case StepType::Wait: x = t(Str::sWait); break;
     }
-    return x + ", " + num(s.seconds) + " " + t(Str::s);
+    if (background && s.type != StepType::Wait) return x;
+    return x + ", " + num(s.seconds, 2) + " " + t(Str::s);
+}
+
+// The second line of an Auto-Farm step.
+std::string App::stepTiming(const Step& s) const {
+    std::string x = s.seconds > kTapSeconds ? fill(t(Str::stepHold), num(s.seconds, 2)) : t(Str::stepTap);
+    return s.after > 0 ? x + ", " + fill(t(Str::stepThen), num(s.after, 2)) : x;
 }
 
 std::string App::statusText(Tool tool, const ToolStatus& st) const {
@@ -98,7 +105,6 @@ std::string App::statusText(Tool tool, const ToolStatus& st) const {
         if (st.hint == Hint::GameMinimized) return t(Str::backMin);
         if (st.state == RunState::Waiting) return t(Str::backFront);
         if (st.macroId == kTryRun) return st.count == 0 ? t(Str::tryGo) : t(Str::tryRun) + " " + std::to_string(st.count) + " / " + std::to_string(kTryCount);
-        if (b.holdButton) return t(Str::running) + ", " + t(Str::holding) + ", " + formatClock(st.seconds);
         return t(Str::running) + ", " + t(Str::loopN) + " " + std::to_string(st.count) + ", " + formatClock(st.seconds);
     }
     if (st.state == RunState::Off) {
@@ -863,7 +869,10 @@ float App::stepsPanel(AfkConfig& f, bool background, float x, float y, float w, 
     int up = -1, remove = -1;
     for (int i = 0; i < n; ++i, ly += 46) {
         Rect r{p.cx + 6, ly, p.cw - 12, 44};
-        if (ui_.drawing) gfx_.text(stepText(f.steps[static_cast<size_t>(i)]), {r.x + 10, r.y, r.w - 104, 44}, ui_.theme.ink, {15});
+        const Step& step = f.steps[static_cast<size_t>(i)];
+        bool timing = background && step.type != StepType::Wait;
+        if (ui_.drawing) gfx_.text(stepText(step, background), {r.x + 10, r.y, r.w - 104, timing ? 24.f : 44.f}, ui_.theme.ink, {15});
+        if (ui_.drawing && timing) gfx_.text(stepTiming(step), {r.x + 10, r.y + 23, r.w - 104, 20}, ui_.theme.muted, kSmall);
         if (ui_.iconButton(makeId("step.up", i), {r.right() - 88, r.y, 44, 44}, kUp, i > 0, false, 16)) up = i;
         if (ui_.iconButton(makeId("step.delete", i), {r.right() - 44, r.y, 44, 44}, kCross, true, false, 14)) remove = i;
     }
@@ -875,7 +884,7 @@ float App::stepsPanel(AfkConfig& f, bool background, float x, float y, float w, 
     // New step: kind and value in the first row, duration and button in the second.
     Step& s = background ? newBackStep_ : newStep_;
     std::vector<StepType> types{StepType::HoldKey, StepType::Click, StepType::Move, StepType::Wait};
-    std::vector<std::string> kinds{t(Str::sKey), t(Str::sClick), t(Str::sMove), t(Str::sWait)};
+    std::vector<std::string> kinds{t(background ? Str::sPress : Str::sKey), t(Str::sClick), t(Str::sMove), t(Str::sWait)};
     if (background) {  // moving the mouse would need the real one
         types.erase(types.begin() + 2);
         kinds.erase(kinds.begin() + 2);
@@ -904,13 +913,38 @@ float App::stepsPanel(AfkConfig& f, bool background, float x, float y, float w, 
         if (ui_.drawing) gfx_.text(where, {p.cx + c + 8, cy, c, 44}, s.x < 0 ? ui_.theme.warn : ui_.theme.ink, {15});
         cy += 52;
     }
-    number(makeId("new.seconds"), {p.cx, cy, 84, 44}, s.seconds, 0.1, 3600, 1);
-    if (ui_.drawing) gfx_.text(t(Str::secs), {p.cx + 94, cy, c - 94, 44}, ui_.theme.muted, {15});
-    if (ui_.button(makeId("new.add"), {p.cx + c + 8, cy, c, 44}, t(Str::add), ButtonKind::Normal, (s.type != StepType::HoldKey || s.key) && (!place || s.x >= 0)) && f.steps.size() < 200) {
+    bool press = background && s.type != StepType::Wait;
+    Rect addButton{p.cx + c + 8, cy, c, 44};
+    if (press) {
+        // Hold for a while, then wait: the two belong together, such as breaking a block and waiting for the next.
+        if (ui_.checkbox(makeId("new.hold"), p.cx, cy + 4, p.cw, t(Str::hold), newBackHold_, true, true)) newBackHold_ = !newBackHold_;
+        cy += 48;
+        float x2 = p.cx + c + 8;
+        float lh = std::max(ui_.textHeight(t(Str::holdFor), c, {14}), ui_.textHeight(t(Str::thenWait), c, {14}));
+        ui_.label(t(Str::holdFor), p.cx, cy, c, ui_.theme.muted, {14});
+        ui_.label(t(Str::thenWait), x2, cy, c, ui_.theme.muted, {14});
+        cy += lh + 6;
+        double tap = kTapSeconds;
+        ui_.pushDisabled(!newBackHold_);
+        number(makeId("new.hold.seconds"), {p.cx, cy, 84, 44}, newBackHold_ ? s.seconds : tap, kTapSeconds, 3600, 2);
+        if (ui_.drawing) gfx_.text(t(Str::s), {p.cx + 94, cy, c - 94, 44}, ui_.theme.muted, {15});
+        ui_.popDisabled();
+        number(makeId("new.after"), {x2, cy, 84, 44}, s.after, 0, 3600, 2);
+        if (ui_.drawing) gfx_.text(t(Str::s), {x2 + 94, cy, c - 94, 44}, ui_.theme.muted, {15});
+        cy += 52;
+        if (newBackHold_) cy += ui_.label(t(Str::holdTip), p.cx, cy, p.cw, ui_.theme.muted, kSmall) + 10;
+        addButton = {p.cx, cy, p.cw, 44};
+    } else {
+        number(makeId("new.seconds"), {p.cx, cy, 84, 44}, s.seconds, 0.1, 3600, 1);
+        if (ui_.drawing) gfx_.text(t(Str::secs), {p.cx + 94, cy, c - 94, 44}, ui_.theme.muted, {15});
+    }
+    if (ui_.button(makeId("new.add"), addButton, t(Str::add), ButtonKind::Normal, (s.type != StepType::HoldKey || s.key) && (!place || s.x >= 0)) && f.steps.size() < 200) {
         Step add = s;
         if (s.type == StepType::Click) add.key = mouseKey(stepButton_);
         else if (s.type != StepType::HoldKey) add.key = {};
         if (!place) add.x = add.y = -1;
+        if (press && !newBackHold_) add.seconds = kTapSeconds;
+        if (!press) add.after = 0;
         s.x = s.y = -1;  // every click gets a place of its own
         f.steps.push_back(add);
         ui_.scrollTo(makeId("step.list"), 1e6f);
@@ -943,7 +977,7 @@ float App::loopPanel(AfkConfig& f, float x, float y, float w, float minH) {
     if (ui_.drawing) gfx_.text(t(Str::secs), {p.cx + lw + 108, cy, p.cw - lw - 108, 44}, ui_.theme.muted, {15});
     cy += 56;
     double turn = f.loopSeconds();
-    std::string info = t(Str::one) + " " + num(turn) + " " + t(Str::s) + ". ";
+    std::string info = t(Str::one) + " " + num(turn, 2) + " " + t(Str::s) + ". ";
     if (f.loop == LoopMode::Unlimited) info += t(Str::never);
     else info += t(Str::ends) + " " + formatClock(f.loop == LoopMode::Count ? turn * f.count - f.gap : f.minutes * 60.0) + ".";
     cy += ui_.label(info, p.cx, cy, p.cw, ui_.theme.muted, kSmall);
@@ -971,7 +1005,7 @@ float App::antiAfkPage(float x, float y, float w) {
     return std::max(a, b);
 }
 
-// ---- Background macro ----------------------------------------------------------------------------------
+// ---- Auto-Farm (the background macro) ----------------------------------------------------------------------------------
 
 float App::gamePanel(float x, float y, float w, float minH) {
     auto p = ui_.beginPanel(makeId("game"), x, y, w, minH);
@@ -994,13 +1028,6 @@ float App::gamePanel(float x, float y, float w, float minH) {
     cy += 44 + 12;
     cy += ui_.label(t(Str::backGameD), p.cx, cy, p.cw, ui_.theme.muted, kSmall);
     return ui_.endPanel(p, cy);
-}
-
-float App::backHoldPanel(float x, float y, float w, float minH) {
-    auto p = ui_.beginPanel(makeId("back.hold"), x, y, w, minH);
-    BackgroundConfig& b = profile().background;
-    if (ui_.checkbox(makeId("back.hold.on"), p.cx, p.cy, p.cw, t(Str::hold), b.holdButton, true, true)) { b.holdButton = !b.holdButton; touched(); }
-    return ui_.endPanel(p, p.cy + 44 + ui_.label(t(Str::backHoldD), p.cx, p.cy + 44, p.cw, ui_.theme.muted, kSmall));
 }
 
 float App::tryPanel(float x, float y, float w) {
@@ -1062,13 +1089,8 @@ float App::backgroundPage(float x, float y, float w) {
         y = ui_.endPanel(p, cy + ui_.label(t(Str::backMc), p.cx, cy, p.cw, ui_.theme.ink)) + kGap;
     }
 
-    float holdH = ui_.naturalHeight(makeId("back.hold")) + kGap;
-    minH = std::max(ui_.naturalHeight(makeId("steps")), ui_.naturalHeight(makeId("loop")) + holdH);
-    float c = stepsPanel(b, true, x, y, half, minH);
-    ui_.pushDisabled(b.holdButton);
-    float d = loopPanel(b, right, y, half, minH - holdH) + kGap;
-    ui_.popDisabled();
-    d = backHoldPanel(right, d, half, 0);
+    minH = std::max(ui_.naturalHeight(makeId("steps")), ui_.naturalHeight(makeId("loop")));
+    float c = stepsPanel(b, true, x, y, half, minH), d = loopPanel(b, right, y, half, minH);
     return tryPanel(x, std::max(c, d) + kGap, w);
 }
 
