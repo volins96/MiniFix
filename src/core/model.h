@@ -113,6 +113,9 @@ struct AfkConfig {
 
 constexpr double kTapSeconds = 0.1;  // a short click or key press
 
+// What the player does on every block of a field.
+enum class FieldWork { Both, Harvest, Collect };  // Both: harvest and replant
+
 // Auto-Farm: repeats its steps in a window that is not in front.
 struct BackgroundConfig : AfkConfig {
     enum Tried { Untried, Worked, Disturbed, Failed };
@@ -124,7 +127,8 @@ struct BackgroundConfig : AfkConfig {
     }
     const Step* firstAction() const;  // the first click or key
 
-    bool field = false;  // harvest and replant a field instead of repeating the steps
+    bool field = true;  // work on a field instead of repeating the steps
+    FieldWork work = FieldWork::Both;
     int columns = 9, rows = 9;
 
     bool waitInFront = false;  // wait while the user is in this game

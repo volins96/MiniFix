@@ -265,6 +265,8 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     Settings s = before;
     s.lang = Lang::Turkish;
     s.lightTheme = false;
+    CHECK(s.profile().background.field && s.profile().background.work == FieldWork::Both);  // the first thing a new user sees
+    s.profile().background.field = false;
     CHECK(writeFile(settings, settingsToText(s)));
     HANDLE process = start(exe);
     RECT rc;
@@ -386,11 +388,23 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
         if (lang == Lang::Turkish) {
             click(444, h - 202);  // the 12th column, the 4th row
             shot(L"58-field-resized");
+            quit(process);
+            CHECK(readFile(settings, text) && settingsFromText(text, r));
+            CHECK(r.profile().background.columns == 12 && r.profile().background.rows == 4 && r.profile().background.work == FieldWork::Both);
+            for (FieldWork work : {FieldWork::Harvest, FieldWork::Collect}) {
+                s.profile().background.work = work;
+                CHECK(writeFile(settings, settingsToText(s)));
+                process = start(exe);
+                click(130, 420);
+                toEnd();
+                shot(work == FieldWork::Harvest ? L"59-field-break" : L"60-field-collect");
+                if (work == FieldWork::Harvest) quit(process);
+            }
         }
         quit(process);
     }
     CHECK(readFile(settings, text) && settingsFromText(text, r));
-    CHECK(r.profile().background.field && r.profile().background.columns == 12 && r.profile().background.rows == 4);
+    CHECK(r.profile().background.field && r.profile().background.work == FieldWork::Collect);
     DestroyWindow(front);
     DestroyWindow(game);
 }

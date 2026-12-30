@@ -157,7 +157,7 @@ ToolStatus Engine::status(Tool tool) const {
 int Engine::fieldLeftAt() const {
     Guard g(mutex_);
     const BackgroundConfig& b = profile_.background;
-    if (slots_[static_cast<int>(Tool::Background)].running() || field_.columns != b.columns || field_.rows != b.rows) return 0;
+    if (slots_[static_cast<int>(Tool::Background)].running() || field_.columns != b.columns || field_.rows != b.rows || field_.work != b.work) return 0;
     return field_.next < b.columns * b.rows ? field_.next : 0;
 }
 

@@ -49,6 +49,7 @@ static void settings() {
     p.background.title = "Clicker";
     p.background.tried = BackgroundConfig::Worked;
     p.background.field = true;
+    p.background.work = FieldWork::Collect;
     p.background.columns = 5;
     p.background.rows = 12;
     p.background.waitInFront = true;
@@ -95,7 +96,9 @@ static void sharedFiles() {
     CHECK(!r.mouse.hotkey);  // the left button as a shortcut would lock the user out
     CHECK(r.afk.steps.size() == 1 && r.afk.steps[0].seconds == 0.1 && r.afk.count == 1);
     CHECK(r.background.steps.size() == 1 && r.background.steps[0].x == 1 && r.background.steps[0].after == 0 && r.background.tried == BackgroundConfig::Untried);  // no click without a place, no moves
-    CHECK(!r.background.field && r.background.columns == 32 && r.background.rows == 1 && !r.background.waitInFront);
+    CHECK(!r.background.field && r.background.columns == 32 && r.background.rows == 1 && !r.background.waitInFront && r.background.work == FieldWork::Both);
+    Profile fresh;
+    CHECK(profileFromText("{\"minifix\":\"profile\",\"profile\":{}}", fresh) && fresh.background.field && fresh.background.work == FieldWork::Both);
     CHECK(r.keyboard.macros.size() == 2 && r.keyboard.macros[0].id != r.keyboard.macros[1].id);
     CHECK(r.keyboard.macros[0].actions.size() == 1 && r.keyboard.macros[0].actions[0].delay == 0);
 
@@ -137,6 +140,7 @@ public:
     double frame = 5, phase = 0;    // ms
     double x = 0.5, z = 0.5, yaw = 180, pitch = 90, speed = 1;
     double shoveAt = 1e18, breakAt = 1e18, leaveAt = 1e18, freezeAt = 1e18, hitchAt = 1e18, hitch = 0;
+    int clicks = 0, others = 0;  // left clicks, and every other button and slot
     bool tells = true, menu = false, copies = true, walls = false, sprinted = false;
     int columns, rows, slot = 5, shown = 0, looks = 0, lateClicks = 0, leftAt = -1;
     std::vector<int> cut, sown;
@@ -179,13 +183,13 @@ private:
     void doFrame() {
         for (; tickAt() <= time_; ++ticks_) tick();
         for (auto& e : queue_) {
-            if (e.first.type == Key::Mouse) { if (e.second) { ++(e.first.code == MouseLeft ? lefts_ : rights_); clicks_ += e.first.code == MouseLeft; } continue; }
+            if (e.first.type == Key::Mouse) { if (e.second) { ++(e.first.code == MouseLeft ? clicks : others); ++(e.first.code == MouseLeft ? lefts_ : rights_); clicks_ += e.first.code == MouseLeft; } continue; }
             switch (e.first.code) {
                 case 0x11: w_ = e.second; break;
                 case 0x1F: s_ = e.second; break;
                 case 0x1E: a_ = e.second; break;
                 case 0x20: d_ = e.second; break;
-                default: if (e.second) slot = e.first.code - 0x02;
+                default: others += e.second; if (e.second) slot = e.first.code - 0x02;
             }
         }
         queue_.clear();
@@ -273,6 +277,35 @@ static void fields() {
         CHECK(workField(g, n, n, p) == FieldEnd::Done);
         std::printf("  field %d x %d: %.0f s, about %.0f s, %d looks\n", n, n, g.now() / 1000, fieldSeconds(n, n), g.looks);
         CHECK(std::fabs(g.now() / 1000 / fieldSeconds(n, n) - 1) < 0.1);
+    }
+
+    // Only a part of the work.
+    for (int n : {5, 9, 32})
+        for (double phase = 0; phase < 50; phase += 11.3) {
+            TestField g(n, n);
+            g.phase = phase;
+            FieldProgress p;
+            CHECK(workField(g, n, n, p, FieldWork::Harvest) == FieldEnd::Done && g.shown == n * n);
+            g.waitUntil(g.now() + 200);
+            int left = 0, sown = 0;
+            for (size_t i = 0; i < g.crop.size(); ++i) left += g.crop[i], sown += g.sown[i];
+            CHECK(left <= 1 && !sown && !g.others && g.clicks >= n * n);
+
+            TestField h(n, n);
+            h.phase = phase;
+            FieldProgress q;
+            CHECK(workField(h, n, n, q, FieldWork::Collect) == FieldEnd::Done && h.shown == n * n && !h.clicks && !h.others);
+            CHECK(std::fabs(h.x - (n - 0.5)) < 0.5 && std::fabs(h.z - (n % 2 ? 1.5 - n : 0.5)) < 0.5);
+        }
+    {
+        // Stopped, then another kind of work: that is a new field.
+        TestField g(9, 9);
+        g.breakAt = 9000;
+        FieldProgress p;
+        CHECK(workField(g, 9, 9, p) == FieldEnd::Interrupted && p.next > 9);
+        g.waitUntil(g.now() + 1000);
+        g.breakAt = g.now() + 10;
+        CHECK(workField(g, 9, 9, p, FieldWork::Harvest) == FieldEnd::Interrupted && p.next == 0 && p.work == FieldWork::Harvest);
     }
 
     // Somebody pushes the player, or the game stands still for a moment.

@@ -94,7 +94,7 @@ std::string App::statusText(Tool tool, const ToolStatus& st) const {
     if (tool == Tool::Background) {
         const BackgroundConfig& b = background();
         if (st.hint == Hint::GameClosed) return t(Str::backClosed);
-        if (st.hint == Hint::FieldDone) return t(Str::fieldDone);
+        if (st.hint == Hint::FieldDone) return t(b.work == FieldWork::Harvest ? Str::fieldDoneBreak : b.work == FieldWork::Collect ? Str::fieldDoneCollect : Str::fieldDone);
         if (st.hint == Hint::FieldNoPlace) return t(Str::fieldNoPlace);
         if (st.hint == Hint::FieldLook) return t(Str::fieldLook);
         if (st.hint == Hint::FieldOutside) return t(Str::fieldOutside);
@@ -1045,6 +1045,16 @@ float App::gamePanel(float x, float y, float w, float minH) {
 float App::fieldPanel(float x, float y, float w) {
     BackgroundConfig& b = profile().background;
     const int most = BackgroundConfig::kMaxField;
+    {
+        auto p = ui_.beginPanel(makeId("field.work"), x, y, w);
+        float cy = p.cy + heading(t(Str::fieldWork), p.cx, p.cy, p.cw) + 12, sh = 0;
+        int work = ui_.segments(makeId("field.mode"), p.cx, cy, p.cw, {t(Str::fieldBoth), t(Str::fieldBreak), t(Str::fieldCollect)}, static_cast<int>(b.work), &sh);
+        if (work >= 0) { b.work = static_cast<FieldWork>(work); touched(); }
+        cy += sh + 10;
+        const Str about[] = {Str::fieldBothD, Str::fieldBreakD, Str::fieldCollectD};
+        cy += ui_.label(t(about[static_cast<int>(b.work)]), p.cx, cy, p.cw, ui_.theme.ink);
+        y = ui_.endPanel(p, cy) + kGap;
+    }
     float half = (w - kGap) / 2, right = x + half + kGap;
     float minH = std::max(ui_.naturalHeight(makeId("field")), ui_.naturalHeight(makeId("field.how")));
     float bottom;
@@ -1096,13 +1106,15 @@ float App::fieldPanel(float x, float y, float w) {
     }
     auto p = ui_.beginPanel(makeId("field.how"), right, y, half, minH);
     float cy = p.cy + heading(t(Str::fieldHow), p.cx, p.cy, p.cw) + 12;
-    const std::string how[] = {t(Str::field1), t(Str::field2), t(Str::field3), t(Str::field4), fill(t(Str::field5), std::to_string(fieldSlots(b.columns, b.rows))), t(Str::field6)};
+    std::vector<std::string> how = {t(Str::field1), t(Str::field2), t(Str::field3), t(Str::field4)};
+    if (b.work == FieldWork::Both) how.push_back(fill(t(Str::field5), std::to_string(fieldSlots(b.columns, b.rows))));
+    how.push_back(t(Str::field6));
     int n = 0;
     for (const std::string& s : how) {
         if (ui_.drawing) gfx_.text(std::to_string(++n) + ".", {p.cx, cy, 22, 21}, ui_.theme.accentText, kBold);
         cy += ui_.label(s, p.cx + 24, cy, p.cw - 24, ui_.theme.ink) + 10;
     }
-    cy += 2 + ui_.label(t(Str::fieldNote), p.cx, cy + 2, p.cw, ui_.theme.muted, kSmall);
+    cy += 2 + ui_.label(t(Str::fieldNote) + (b.work == FieldWork::Collect ? "" : " " + t(Str::fieldRipe)), p.cx, cy + 2, p.cw, ui_.theme.muted, kSmall);
     return std::max(bottom, ui_.endPanel(p, cy));
 }
 

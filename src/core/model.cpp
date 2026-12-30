@@ -173,6 +173,7 @@ static Json profileJson(const Profile& p) {
     j.set("afk", loopJson(p.afk));
     Json b = loopJson(p.background);
     b.set("field", p.background.field);
+    b.set("work", static_cast<int>(p.background.work));
     b.set("columns", p.background.columns);
     b.set("rows", p.background.rows);
     b.set("waitInFront", p.background.waitInFront);
@@ -350,7 +351,8 @@ static Profile readProfile(const Json& j) {
     readLoop(j["afk"], p.afk, false);
     const Json& b = j["background"];
     readLoop(b, p.background, true);
-    p.background.field = b["field"].asBool(false);
+    p.background.field = b["field"].asBool(p.background.steps.empty());
+    p.background.work = choice(b["work"], FieldWork::Both, FieldWork::Collect);
     p.background.columns = integer(b["columns"], 9, 1, BackgroundConfig::kMaxField);
     p.background.rows = integer(b["rows"], 9, 1, BackgroundConfig::kMaxField);
     p.background.waitInFront = b["waitInFront"].asBool(false);

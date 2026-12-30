@@ -49,7 +49,7 @@ double turnFrom(double yaw, int face) { return std::remainder(yaw - face * 90, 3
 
 class Worker {
 public:
-    Worker(FieldGame& game, int columns, int rows, FieldProgress& p) : game_(game), columns_(columns), rows_(rows), p_(p) {}
+    Worker(FieldGame& game, int columns, int rows, FieldProgress& p, FieldWork work) : game_(game), columns_(columns), rows_(rows), work_(work), p_(p) {}
 
     FieldEnd run() {
         FieldPlace at;
@@ -94,7 +94,7 @@ private:
     enum class Leg { Whole, KeysLost, Strayed, Ended };
 
     bool goesOn(const FieldPlace& at) const {
-        if (p_.columns != columns_ || p_.rows != rows_ || p_.next <= 0 || p_.next >= columns_ * rows_) return false;
+        if (p_.columns != columns_ || p_.rows != rows_ || p_.work != work_ || p_.next <= 0 || p_.next >= columns_ * rows_) return false;
         if (std::fabs(turnFrom(at.yaw, p_.face)) > 45) return false;
         Spot s = spot(at);
         if (std::fabs(s.across) < 0.5 && std::fabs(s.along) < 0.5) return false;  // on the first block: from the start
@@ -105,6 +105,7 @@ private:
         p_ = {};
         p_.columns = columns_;
         p_.rows = rows_;
+        p_.work = work_;
         p_.x = std::floor(at.x) + 0.5;
         p_.z = std::floor(at.z) + 0.5;
         p_.face = static_cast<int>(std::lround(at.yaw / 90));
@@ -169,6 +170,7 @@ private:
 
     // The slot for the next block.
     bool takeSeeds() {
+        if (work_ != FieldWork::Both) return true;
         const int slot = p_.next / kSeedsPerSlot % fieldSlots(columns_, rows_);
         if (slot == slot_) return true;
         slot_ = slot;
@@ -440,8 +442,14 @@ private:
                 else if (least < 0.5 && m > 1) break;  // already on the way to the next block
             }
             const int done = block + 1;
+            from = best + 2;
+            if (work_ == FieldWork::Collect) {  // walking over the block is enough
+                clicks.push_back({best, {}, false, done});
+                continue;
+            }
             clicks.push_back({best, mouseKey(MouseLeft), true, 0});
-            clicks.push_back({best, mouseKey(MouseLeft), false, 0});
+            clicks.push_back({best, mouseKey(MouseLeft), false, work_ == FieldWork::Harvest ? done : 0});
+            if (work_ == FieldWork::Harvest) continue;
             for (int k : {best, best + 1}) {
                 clicks.push_back({k, mouseKey(MouseRight), true, 0});
                 clicks.push_back({k, mouseKey(MouseRight), false, k > best ? done : 0});
@@ -451,7 +459,6 @@ private:
                 clicks.push_back({best + 2, slot, true, 0});
                 clicks.push_back({best + 2, slot, false, 0});
             }
-            from = best + 2;
         }
         out.insert(out.end(), clicks.begin(), clicks.end());
         out.push_back({static_cast<int>(way.size()) - 1, {}, false, 0});  // the player stands still
@@ -461,6 +468,7 @@ private:
 
     FieldGame& game_;
     const int columns_, rows_;
+    const FieldWork work_;
     FieldProgress& p_;
     Spot here_;
     Speed speed_;
@@ -495,6 +503,6 @@ bool parsePlace(const std::string& text, FieldPlace& p) {
     return true;
 }
 
-FieldEnd workField(FieldGame& game, int columns, int rows, FieldProgress& progress) { return Worker(game, columns, rows, progress).run(); }
+FieldEnd workField(FieldGame& game, int columns, int rows, FieldProgress& progress, FieldWork work) { return Worker(game, columns, rows, progress, work).run(); }
 
 }  // namespace mf

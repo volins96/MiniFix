@@ -421,6 +421,7 @@ int wmain(int argc, wchar_t** argv) {
         BackgroundConfig& b = p.background;
         b.hotkey = keyboardKey(F6);
         b.waitInFront = true;
+        b.field = false;
         b.steps = {{StepType::Click, mouseKey(MouseLeft), Direction::Right, 0.1, 0.5, 0.25}, {StepType::HoldKey, keyboardKey(W), Direction::Right, 0.1}};
         b.gap = 0.1;
         b.loop = LoopMode::Count;

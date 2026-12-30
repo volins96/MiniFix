@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Harvests and replants a field in Minecraft at walking speed. The game tells
+// Harvests and replants a field in Minecraft at walking speed, or does only a part
+// of that. The game tells
 // where the player is (F3 + C), so the way is corrected again and again.
 #pragma once
 #include <vector>
@@ -26,6 +27,7 @@ bool parsePlace(const std::string& text, FieldPlace& place);
 // Where the work stands. The caller keeps it, so that a stopped field can go on.
 struct FieldProgress {
     int columns = 0, rows = 0;  // 0: nothing has been started
+    FieldWork work = FieldWork::Both;
     double x = 0, z = 0;        // the middle of the first block
     int face = 0;               // quarter turns
     int next = 0;               // the first block that is not done
@@ -53,6 +55,6 @@ enum class FieldEnd { Done, Interrupted, NoPlace, Look, Outside, Stuck };
 
 // Starts a new field where the player stands, or goes on with the old one when the
 // player is inside it and not on its first block.
-FieldEnd workField(FieldGame& game, int columns, int rows, FieldProgress& progress);
+FieldEnd workField(FieldGame& game, int columns, int rows, FieldProgress& progress, FieldWork work = FieldWork::Both);
 
 }  // namespace mf
