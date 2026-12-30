@@ -47,18 +47,12 @@ struct Event {
     int done;  // blocks finished with this event, or 0
 };
 
-// The ways of a player who only picks up: a few lines, so far apart that nothing between them is left.
-int lanes(int columns, int rows, FieldWork work) {
-    if (work != FieldWork::Collect || rows == 1) return columns;
-    return std::min(columns, static_cast<int>(std::ceil((columns + 2 * kSpill) / (2 * kReach) - 1e-9)));
-}
-
 double turnFrom(double yaw, int face) { return std::remainder(yaw - face * 90, 360); }
 
 class Worker {
 public:
     Worker(FieldGame& game, int columns, int rows, FieldProgress& p, FieldWork work, int seedSlots)
-        : game_(game), columns_(columns), rows_(rows), work_(work), seedSlots_(seedSlots), lanes_(lanes(columns, rows, work)), total_(lanes_ * rows), p_(p) {}
+        : game_(game), columns_(columns), rows_(rows), work_(work), seedSlots_(seedSlots), lanes_(fieldLanes(columns, rows, work)), total_(lanes_ * rows), p_(p) {}
 
     FieldEnd run() {
         FieldPlace at;
@@ -141,17 +135,10 @@ private:
         return {-dx * std::cos(a) - dz * std::sin(a), -dx * std::sin(a) + dz * std::cos(a)};
     }
 
-    double lane(int c) const {
-        if (lanes_ == columns_) return c;
-        if (lanes_ == 1) return (columns_ - 1) / 2.0;
-        const double first = kReach - kSpill - 0.5;
-        return first + c * (columns_ - 1 - 2 * first) / (lanes_ - 1);
-    }
-
     // Up the first column, down the second and so on. A field of one row is one long way.
     Spot target(int block) const {
         int c = block / rows_, r = block % rows_;
-        return {lane(c), static_cast<double>(c % 2 ? rows_ - 1 - r : r)};
+        return {fieldLane(c, columns_, rows_, work_), static_cast<double>(c % 2 ? rows_ - 1 - r : r)};
     }
 
     bool stop(FieldEnd why) {
@@ -514,10 +501,24 @@ private:
 
 }  // namespace
 
+// A player who only picks up needs a few lines, so far apart that nothing between them is left.
+int fieldLanes(int columns, int rows, FieldWork work) {
+    if (work != FieldWork::Collect || rows == 1) return columns;
+    return std::min(columns, static_cast<int>(std::ceil((columns + 2 * kSpill) / (2 * kReach) - 1e-9)));
+}
+
+double fieldLane(int lane, int columns, int rows, FieldWork work) {
+    const int n = fieldLanes(columns, rows, work);
+    if (n == columns) return lane;
+    if (n == 1) return (columns - 1) / 2.0;
+    const double first = kReach - kSpill - 0.5;
+    return first + lane * (columns - 1 - 2 * first) / (n - 1);
+}
+
 int fieldSlots(int columns, int rows, int most) { return std::min((columns * rows + kSeedsPerSlot - 1) / kSeedsPerSlot, most); }
 
 double fieldSeconds(int columns, int rows, FieldWork work) {
-    const int n = lanes(columns, rows, work);
+    const int n = fieldLanes(columns, rows, work);
     const double legs = rows == 1 ? 1 : std::ceil(n / std::ceil(std::min<double>(rows, kLegBlocks) >= kLegBlocks ? 1.0 : static_cast<double>(kLegBlocks) / rows));
     return 2.5 + (n * (rows - 1) + columns - 1) / kWalk * kTickMs / 1000 + legs * 0.35;
 }

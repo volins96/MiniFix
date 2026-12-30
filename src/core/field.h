@@ -15,6 +15,10 @@ constexpr int kSeedsPerSlot = 64;
 int fieldSlots(int columns, int rows, int most);
 double fieldSeconds(int columns, int rows, FieldWork work = FieldWork::Both);  // about
 
+// The lines the player walks along, from the left, counted in columns.
+int fieldLanes(int columns, int rows, FieldWork work);
+double fieldLane(int lane, int columns, int rows, FieldWork work);
+
 struct FieldPlace {
     double x = 0, z = 0;
     double yaw = 0, pitch = 0;

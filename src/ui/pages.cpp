@@ -1053,6 +1053,7 @@ float App::fieldPanel(float x, float y, float w) {
         cy += sh + 10;
         const Str about[] = {Str::fieldBothD, Str::fieldBreakD, Str::fieldCollectD};
         cy += ui_.label(t(about[static_cast<int>(b.work)]), p.cx, cy, p.cw, ui_.theme.ink);
+        if (b.work != FieldWork::Both) cy += 8 + ui_.label(t(Str::fieldWarn), p.cx, cy + 8, p.cw, ui_.theme.warn);
         if (b.work == FieldWork::Both) {
             cy += 12;
             const float lw = ui_.widthOf(t(Str::seedSlots));
@@ -1087,12 +1088,14 @@ float App::fieldPanel(float x, float y, float w) {
             for (int i = 0; i < most; ++i)
                 for (int k = 0; k < most; ++k) gfx_.fill(at(i, k).inset(0.5f, 0.5f), i < b.columns && k < b.rows ? ui_.theme.accent : ui_.theme.input, 2);
             const float line = 2, m = (c - line) / 2;
-            for (int i = 0; i < b.columns; ++i) {
-                Rect top = at(i, b.rows - 1), low = at(i, 0);
-                gfx_.fill({low.x + m, top.y + m, line, low.y - top.y + line}, ui_.theme.onAccent);
-                if (i + 1 < b.columns) gfx_.fill({low.x + m, (i % 2 ? low.y : top.y) + m, c + line, line}, ui_.theme.onAccent);
+            const int lanes = fieldLanes(b.columns, b.rows, b.work);
+            auto left = [&](int lane) { return grid.x + c * static_cast<float>(fieldLane(lane, b.columns, b.rows, b.work)); };
+            const float up = at(0, b.rows - 1).y, down = at(0, 0).y;
+            for (int i = 0; i < lanes; ++i) {
+                gfx_.fill({left(i) + m, up + m, line, down - up + line}, ui_.theme.onAccent);
+                if (i + 1 < lanes) gfx_.fill({left(i) + m, (i % 2 ? down : up) + m, left(i + 1) - left(i) + line, line}, ui_.theme.onAccent);
             }
-            Rect start = at(0, 0), end = at(b.columns - 1, b.columns % 2 ? b.rows - 1 : 0);
+            Rect start = at(0, 0), end{left(lanes - 1), lanes % 2 ? up : down, c, c};
             gfx_.circle(end.x + c / 2, end.y + c / 2, 3.5f, ui_.theme.onAccent);
             gfx_.circle(start.x + c / 2, start.y + c / 2, c / 2, ui_.theme.onAccent);
             gfx_.circle(start.x + c / 2, start.y + c / 2, c / 2 - 2, ui_.theme.ok);
