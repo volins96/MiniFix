@@ -31,6 +31,8 @@ protected:
         return false;
     }
     void release(Key key) { input_.release(key); }
+    WindowInput::Way mouseWay() { return input_.mouseWay(); }
+    void trustMouse() { input_.trustMouse(); }
 
     void hold(const Step& s, double seconds) {
         if (!wait(0) || !press(s.key, s.x, s.y)) return;
@@ -151,6 +153,9 @@ public:
 private:
     bool step() override {
         if (!settled()) return true;
+        doubt_ = kNever;
+        lastClick_ = -kNever;
+        unsure_ = 0;
         const FieldEnd end = workField(*this, columns_, rows_, progress_, work_, seedSlots_);
         Hint why = Hint::None;
         switch (end) {
@@ -196,11 +201,13 @@ private:
         for (;;) {
             if (!Runner::waitUntil(std::min(ms, now() + kWatchMs))) return false;
             lost_ = std::max(lost_, BackgroundMacro::lostKeys());
+            watchMouse();
             if (now() >= ms) return true;
         }
     }
     bool key(Key k, bool down) override {
         if (interrupted()) return false;
+        if (down && k.type == Key::Mouse && !clickArrives()) return true;
         // The game looks where the player looks, not at the mouse. At the edge a click
         // does not meet a button if a menu is open after all.
         if (down) return press(k, 0.01, 0.5);
@@ -208,6 +215,43 @@ private:
         return true;
     }
     Lost lostKeys() override { return std::exchange(lost_, Lost::No); }
+    double doubtSince() override {
+        watchMouse();
+        return std::exchange(doubt_, kNever);
+    }
+
+    // A click on its way while the game takes the mouse or lets go of it can get lost.
+    void watchMouse() {
+        const WindowInput::Way way = mouseWay();
+        if (way != way_ && lastClick_ >= steady_ - kDoubtMs) {
+            doubt_ = std::min(doubt_, steady_ - kDoubtMs);
+            lost_ = std::max(lost_, Lost::Left);
+        }
+        way_ = way;
+        steady_ = now();
+    }
+
+    // False: the game would not see it, so the block has to wait.
+    bool clickArrives() {
+        const double at = now();
+        if (mouseWay() == WindowInput::Way::Unsure) {
+            // A menu is open, or the game is about to take the mouse. The second time the
+            // field looks whether the player walks. If so, no menu is open.
+            if (at - lastUnsure_ > kDoubtMs) ++unsure_;
+            lastUnsure_ = at;
+            if (unsure_ < 3) {
+                doubt_ = std::min(doubt_, at - 1);
+                lost_ = std::max(lost_, unsure_ > 1 ? Lost::Menu : Lost::Left);
+                return false;
+            }
+            trustMouse();
+        } else {
+            unsure_ = 0;
+        }
+        lastClick_ = at;
+        return true;
+    }
+
     void progress(int block) override {
         setCount(block);
         if (waitingFor_ == Hint::None) return;
@@ -246,6 +290,8 @@ private:
     }
 
     static constexpr double kTellMs = 8000;
+    static constexpr double kNever = 1e18;
+    static constexpr double kDoubtMs = 150;  // a game that is busy with the switch takes this long to read a click
     static constexpr int kMostEscapes = 4;
     static constexpr double kFieldPauseMs = 500;
 
@@ -256,6 +302,9 @@ private:
     ClipboardLoan clipboard_;
     std::atomic<Hint> waitingFor_{Hint::None};
     Lost lost_ = Lost::No;
+    WindowInput::Way way_ = WindowInput::Way::Message;
+    double doubt_ = kNever, steady_ = 0, lastClick_ = -kNever, lastUnsure_ = -kNever;
+    int unsure_ = 0;
     int lastNext_ = -1, escapes_ = 0;
     bool told_ = false;  // the user has been told that the field cannot go on
     double troubleSince_ = 0;

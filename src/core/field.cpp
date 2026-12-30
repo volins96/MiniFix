@@ -55,6 +55,13 @@ public:
         : game_(game), columns_(columns), rows_(rows), work_(work), seedSlots_(seedSlots), lanes_(fieldLanes(columns, rows, work)), total_(lanes_ * rows), p_(p) {}
 
     FieldEnd run() {
+        const FieldEnd end = work();
+        if (end == FieldEnd::Interrupted && p_.next > 0) goBack(doubtful());
+        return end;
+    }
+
+private:
+    FieldEnd work() {
         FieldPlace at;
         if (!look(at)) return end_;
         if (!goesOn(at) && !follows(at)) begin(at);
@@ -93,7 +100,6 @@ public:
         return FieldEnd::Done;
     }
 
-private:
     enum class Leg { Whole, KeysLost, Strayed, Ended };
 
     bool goesOn(const FieldPlace& at) const {
@@ -214,7 +220,7 @@ private:
 
     // The player walked up to here before the keys were lost, so the blocks behind are done.
     Leg keysLost(int sure) {
-        const int done = p_.next;
+        const int done = doubtful();
         if (breakOff(done, Leg::KeysLost) == Leg::Ended) return Leg::Ended;
         int at = done;
         while (at > sure) {
@@ -227,6 +233,15 @@ private:
         goBack(at);
         game_.progress(p_.shown());
         return Leg::KeysLost;
+    }
+
+    // The first block that needs its clicks once more, or the next one.
+    int doubtful() {
+        const double since = game_.doubtSince();
+        int block = p_.next;
+        for (const Click& c : clicks_)
+            if (c.time >= since) block = std::min(block, c.block);
+        return block;
     }
 
     // The end of a leg that did not go as planned: stand still and see where that is.
@@ -316,12 +331,15 @@ private:
         // Nothing was held between the legs, so only a menu matters.
         lost_ = game_.lostKeys();
         if (lost_ == FieldGame::Lost::Menu) return keysLost(first);
+        if (const int block = doubtful(); block < first) return goBack(block), Leg::KeysLost;
+        clicks_.clear();
         const double start = game_.now();
         int sure = first, nextLook = first + kFirstLook;
         for (size_t i = 0; i < events.size(); ++i) {
             const Event& e = events[i];
             if (!waitOnTheWay(start + e.tick * kTickMs)) return Leg::Ended;
             if (lost_ != FieldGame::Lost::No) return keysLost(sure);
+            if (e.key.type == Key::Mouse && e.down) clicks_.push_back({game_.now(), p_.next});
             if (e.key && !send(e.key, e.down)) return Leg::Ended;
             if (e.key.type == Key::Keyboard && e.down && e.key.code >= kSlot1 && e.key.code < kSlot1 + BackgroundConfig::kMaxSeedSlots) slot_ = e.key.code - kSlot1;
             if (e.key == keyboardKey(kForward) && e.down) lastForward_ = game_.now();
@@ -493,6 +511,8 @@ private:
     double turn_ = 0;
     int slot_ = -1;      // in the hand; -1: not known
     int legFirst_ = 0;
+    struct Click { double time; int block; };
+    std::vector<Click> clicks_;  // of this leg
     FieldGame::Lost lost_ = FieldGame::Lost::No;
     double lastForward_ = -1e9;
     double moment_ = 0;

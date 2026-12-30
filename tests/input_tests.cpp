@@ -29,6 +29,8 @@ struct Shared {
     // A little Minecraft with a field of 4 x 3 blocks, north and east of 0, 1.
     LONG playing, menu, menuClicks, cut[12], sown[12];
     double x, z, yaw;
+    // As Minecraft since 26.3: in front it holds the mouse and reads only the device.
+    LONG captures, captured, real, missed;
 };
 
 static Shared* g_shared;
@@ -88,8 +90,32 @@ static void playMinecraft() {
     }
 }
 
+static void capture(HWND w, bool on) {
+    RAWINPUTDEVICE d{1, 2, static_cast<DWORD>(on ? 0 : RIDEV_REMOVE), on ? w : nullptr};
+    RegisterRawInputDevices(&d, 1, sizeof d);
+    g_shared->captured = on;
+    SetCursor(on ? nullptr : LoadCursorW(nullptr, IDC_ARROW));
+}
+
 static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     Shared& s = *g_shared;
+    if (s.captures) {
+        if (m == WM_SETFOCUS) SetTimer(w, 1, 60, nullptr);  // a frame or two later
+        if (m == WM_TIMER) return KillTimer(w, 1), capture(w, GetForegroundWindow() == w && !s.menu), 0;
+        if (m == WM_KILLFOCUS) capture(w, false);
+        if (m == WM_SETCURSOR && s.captured) return SetCursor(nullptr), TRUE;
+        if (m == WM_INPUT && s.captured) {
+            RAWINPUT raw{};
+            UINT size = sizeof raw;
+            GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER));
+            const USHORT f = raw.data.mouse.usButtonFlags;
+            if (f & RI_MOUSE_LEFT_BUTTON_DOWN) ++g_lefts, ++s.down[0], ++s.real;
+            if (f & RI_MOUSE_LEFT_BUTTON_UP) ++s.up[0];
+            if (f & RI_MOUSE_RIGHT_BUTTON_DOWN) ++g_rights, ++s.down[1], ++s.real;
+            if (f & RI_MOUSE_RIGHT_BUTTON_UP) ++s.up[1];
+        }
+        if (s.captured && m >= WM_LBUTTONDOWN && m <= WM_MBUTTONDBLCLK) return s.missed += !(GetMessageExtraInfo() == kOwnInputTag), 0;
+    }
     int scan = static_cast<int>(lp >> 16 & 0xFF);
     switch (m) {
         case WM_LBUTTONDOWN: {
@@ -113,7 +139,10 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             if (!(lp >> 30 & 1)) {
                 ++s.keyDown[scan];
                 g_held[scan] = true;
-                if (scan == 1 && s.playing) s.menu = !s.menu;  // Esc
+                if (scan == 1 && s.playing) {  // Esc
+                    s.menu = !s.menu;
+                    if (s.captures) capture(w, !s.menu && GetForegroundWindow() == w);
+                }
                 if (scan == 0x2E && g_held[0x3D] && s.playing) copyPlace(w);
                 if (s.orderCount < 64) s.order[s.orderCount++] = scan;
             }
@@ -151,7 +180,8 @@ static int runTarget(const wchar_t* name, int x) {
     WNDCLASSW wc{};
     wc.lpfnWndProc = targetProc;
     wc.hInstance = GetModuleHandleW(nullptr);
-    wc.lpszClassName = L"MiniFixTestTarget";
+    g_shared->captures = !lstrcmpW(name, L"MiniFixTestCapture");
+    wc.lpszClassName = g_shared->captures ? L"SDL_app" : L"MiniFixTestTarget";
     RegisterClassW(&wc);
     g_shared->window = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, name, WS_POPUP | WS_VISIBLE, x, 100, 300, 300, nullptr, nullptr, wc.hInstance, nullptr);
     std::thread(playMinecraft).detach();
@@ -182,9 +212,12 @@ struct Target {
         Sleep(60);
     }
     void clear() {
-        HWND w = s->window;
+        const HWND w = s->window;
+        const LONG captures = s->captures, captured = s->captured;
         ZeroMemory(s, sizeof *s);
         s->window = w;
+        s->captures = captures;
+        s->captured = captured;
     }
 };
 
@@ -666,6 +699,58 @@ int wmain(int argc, wchar_t** argv) {
             CHECK(waitFor([&] { return second.s->down[1] >= 2; }, 2000) && game.s->down[1] == 0);
             TerminateProcess(second.p.hProcess, 0);
             CHECK(waitFor([&] { return off(Tool::Background); }, 1000) && engine.status(Tool::Background).hint == Hint::GameClosed);
+        }
+
+        std::printf("  a game that reads the mouse itself while it is in front\n");
+        {
+            Target fresh26(self, L"MiniFixTestCapture", 900);
+            Shared& s = *fresh26.s;
+            b.window = 0;
+            b.title = "MiniFixTestCapture";
+            b.waitInFront = false;
+            b.field = true;
+            b.columns = 4;
+            b.rows = 3;
+            apply();
+            // In front all the time, then to and fro, then with the menu open for a while.
+            for (int kind = 0; kind < 3; ++kind) {
+                good = false;
+                for (int tries = 0; tries < 3 && !good; ++tries) {
+                    play();
+                    fresh26.clear();
+                    fresh26.front();
+                    CHECK(waitFor([&] { return s.captured == 1; }, 1000));
+                    s.x = 0.3;
+                    s.z = 0.7;
+                    s.yaw = 180;
+                    s.playing = 1;
+                    CHECK(engine.start(Tool::Background));
+                    int switches = 0;
+                    if (kind == 2) {
+                        CHECK(waitFor([&] { return engine.status(Tool::Background).count >= 5; }, 15000));
+                        userTap(1);
+                        CHECK(waitFor([&] { return s.menu == 1; }, 500));
+                        Sleep(1500);
+                        userTap(1);
+                    }
+                    for (const DWORD until = GetTickCount() + 40000; !off(Tool::Background) && GetTickCount() < until;) {
+                        if (kind != 1 || waitFor([&] { return off(Tool::Background); }, 900)) { Sleep(20); continue; }
+                        if (++switches % 2) other.front();
+                        else fresh26.front();
+                    }
+                    CHECK(off(Tool::Background));
+                    Sleep(150);
+                    LONG cut = 0, sown = 0;
+                    for (int k = 0; k < 12; ++k) cut += s.cut[k] > 0, sown += s.sown[k] > 0;
+                    std::printf("    hint %d, %ld cut, %ld sown, %ld real clicks, %ld missed, %ld in the menu, %d switches\n", static_cast<int>(engine.status(Tool::Background).hint), cut, sown, s.real, s.missed, s.menuClicks, switches);
+                    good = engine.status(Tool::Background).hint == Hint::FieldDone && cut == 12 && sown == 12 && s.real > 0 && s.menuClicks <= 2 && (kind || !s.missed);
+                    CHECK(other.s->down[0] == 0 && other.s->down[1] == 0);
+                    CHECK(!isKeyDown(mouseKey(MouseLeft)) && !isKeyDown(mouseKey(MouseRight)));
+                }
+                CHECK(good);
+            }
+            b.title.clear();
+            b.field = false;
         }
         refused = 0;
         b.exe = "not-open.exe";

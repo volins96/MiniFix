@@ -55,6 +55,9 @@ public:
     // pressed Esc in it, so that a menu may be open now.
     enum class Lost { No, Left, Menu };
     virtual Lost lostKeys() = 0;
+    // Clicks from this time on may not have reached the game, because the user was just
+    // going to its window or leaving it. Asking takes the answer back.
+    virtual double doubtSince() { return 1e18; }
     virtual void progress(int block) = 0;
 };
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "window_input.h"
 
+#include "output.h"
+
 #include <algorithm>
 
 namespace mf {
@@ -37,19 +39,65 @@ static LPARAM keyInfo(uint16_t scan) {
 
 static WPARAM extraButton(uint16_t button) { return button == MouseX1 ? XBUTTON1 : XBUTTON2; }
 
+static WPARAM flag(uint16_t button) {
+    switch (button) {
+        case MouseLeft: return MK_LBUTTON;
+        case MouseRight: return MK_RBUTTON;
+        case MouseMiddle: return MK_MBUTTON;
+        default: return button == MouseX1 ? MK_XBUTTON1 : MK_XBUTTON2;
+    }
+}
+
+WindowInput::WindowInput(HWND window) : window_(window) {
+    wchar_t name[64]{};
+    GetClassNameW(window, name, 64);
+    messagesOnly_ = !lstrcmpW(name, L"GLFW30") || !lstrcmpW(name, L"LWJGL");  // Minecraft up to 26.2
+    holdsMouse_ = !lstrcmpW(name, L"SDL_app");
+}
+
+// A real click goes to the window under the mouse, whichever is in front.
+bool WindowInput::pointsAtGame() const {
+    POINT p{};
+    return GetCursorPos(&p) && GetAncestor(WindowFromPoint(p), GA_ROOT) == window_;
+}
+
+WindowInput::Way WindowInput::mouseWay() {
+    if (messagesOnly_ || GetForegroundWindow() != window_) return Way::Message;
+    CURSORINFO c{};
+    c.cbSize = sizeof c;
+    const bool hidden = GetCursorInfo(&c) && (!(c.flags & CURSOR_SHOWING) || !c.hCursor);
+    if ((hidden || trust_) && pointsAtGame()) {
+        holdsMouse_ = true;
+        return Way::Real;
+    }
+    return holdsMouse_ ? Way::Unsure : Way::Message;
+}
+
+WPARAM WindowInput::buttons() const {
+    WPARAM all = 0;
+    for (const Held& h : held_)
+        if (h.key.type == Key::Mouse) all |= flag(h.key.code);
+    return all;
+}
+
 bool WindowInput::press(Key key, double x, double y, bool hover) {
-    Held h{key, window_, 0};
+    Held h{key, window_, 0, false};
     BOOL ok = FALSE;
     if (key.type == Key::Keyboard) {
         ok = PostMessageW(h.window, WM_KEYDOWN, virtualKey(key.code), keyInfo(key.code));
-    } else if (key.type == Key::Mouse) {
+    } else if (key.type == Key::Mouse && mouseWay() == Way::Real) {
         h.window = windowAt(window_, x, y, h.point);
-        if (hover) PostMessageW(h.window, WM_MOUSEMOVE, 0, h.point);
+        h.real = true;
+        ok = sendInput(key, false);
+    } else if (key.type == Key::Mouse) {
+        const WPARAM all = buttons() | flag(key.code);
+        h.window = windowAt(window_, x, y, h.point);
+        if (hover) PostMessageW(h.window, WM_MOUSEMOVE, buttons(), h.point);
         switch (key.code) {
-            case MouseLeft: ok = PostMessageW(h.window, WM_LBUTTONDOWN, MK_LBUTTON, h.point); break;
-            case MouseRight: ok = PostMessageW(h.window, WM_RBUTTONDOWN, MK_RBUTTON, h.point); break;
-            case MouseMiddle: ok = PostMessageW(h.window, WM_MBUTTONDOWN, MK_MBUTTON, h.point); break;
-            default: ok = PostMessageW(h.window, WM_XBUTTONDOWN, MAKEWPARAM(key.code == MouseX1 ? MK_XBUTTON1 : MK_XBUTTON2, extraButton(key.code)), h.point);
+            case MouseLeft: ok = PostMessageW(h.window, WM_LBUTTONDOWN, all, h.point); break;
+            case MouseRight: ok = PostMessageW(h.window, WM_RBUTTONDOWN, all, h.point); break;
+            case MouseMiddle: ok = PostMessageW(h.window, WM_MBUTTONDOWN, all, h.point); break;
+            default: ok = PostMessageW(h.window, WM_XBUTTONDOWN, MAKEWPARAM(all, extraButton(key.code)), h.point);
         }
     }
     if (ok) held_.push_back(h);
@@ -61,11 +109,17 @@ void WindowInput::up(const Held& h) {
         PostMessageW(h.window, WM_KEYUP, virtualKey(h.key.code), keyInfo(h.key.code) | static_cast<LPARAM>(0xC0000000));
         return;
     }
+    // The game may have taken the mouse or let go of it since the button went down.
+    const bool real = mouseWay() == Way::Real;
+    if (h.real || real) sendInput(h.key, true);
+    trust_ = false;
+    if (real) return;
+    const WPARAM all = buttons() & ~flag(h.key.code);
     switch (h.key.code) {
-        case MouseLeft: PostMessageW(h.window, WM_LBUTTONUP, 0, h.point); break;
-        case MouseRight: PostMessageW(h.window, WM_RBUTTONUP, 0, h.point); break;
-        case MouseMiddle: PostMessageW(h.window, WM_MBUTTONUP, 0, h.point); break;
-        default: PostMessageW(h.window, WM_XBUTTONUP, MAKEWPARAM(0, extraButton(h.key.code)), h.point);
+        case MouseLeft: PostMessageW(h.window, WM_LBUTTONUP, all, h.point); break;
+        case MouseRight: PostMessageW(h.window, WM_RBUTTONUP, all, h.point); break;
+        case MouseMiddle: PostMessageW(h.window, WM_MBUTTONUP, all, h.point); break;
+        default: PostMessageW(h.window, WM_XBUTTONUP, MAKEWPARAM(all, extraButton(h.key.code)), h.point);
     }
 }
 

@@ -141,6 +141,7 @@ public:
     double frame = 5, phase = 0;    // ms
     double x = 0.5, z = 0.5, yaw = 180, pitch = 90, speed = 1;
     double shoveAt = 1e18, breakAt = 1e18, leaveAt = 1e18, freezeAt = 1e18, hitchAt = 1e18, hitch = 0;
+    double deaf = 0, deafFrom = 1e18;  // clicks do not arrive for so long before the user leaves
     int seedSlots = 4, used = 0;
     std::vector<std::pair<double, double>> things;  // on the ground
     int clicks = 0, others = 0;  // left clicks, and every other button and slot
@@ -156,13 +157,13 @@ public:
         while (time_ < ms) {
             double next = std::min(ms, nextFrame_);
             time_ = next;
-            if (time_ >= breakAt) { breakAt = 1e18; w_ = s_ = a_ = d_ = false; queue_.clear(); return false; }
-            if (time_ >= leaveAt) { leaveAt = 1e18; leftAt = under(); lost_ = tells ? menu ? Lost::Menu : Lost::Left : Lost::No; if (menu) freezeAt = time_; w_ = s_ = a_ = d_ = false; }  // the user goes to another window
+            if (time_ >= breakAt) { breakAt = 1e18; if (deaf) doubt_ = time_ - deaf; w_ = s_ = a_ = d_ = false; queue_.clear(); return false; }
+            if (time_ >= leaveAt) { leaveAt = 1e18; leftAt = under(); if (deaf) { doubt_ = time_ - deaf; std::erase_if(queue_, [](const auto& e) { return e.first.type == Key::Mouse; }); } lost_ = tells ? menu ? Lost::Menu : Lost::Left : Lost::No; if (menu) freezeAt = time_; w_ = s_ = a_ = d_ = false; }  // the user goes to another window
             if (time_ >= nextFrame_) doFrame();
         }
         return true;
     }
-    bool key(Key k, bool down) override { queue_.push_back({k, down}); return true; }
+    bool key(Key k, bool down) override { if (deaf && k.type == Key::Mouse && time_ >= deafFrom && time_ < deafFrom + deaf) return true; queue_.push_back({k, down}); return true; }
     bool place(FieldPlace& p, bool& known) override {
         ++looks;
         if (!waitUntil(nextFrame_ + 5)) return false;
@@ -173,6 +174,7 @@ public:
         return true;
     }
     Lost lostKeys() override { return std::exchange(lost_, Lost::No); }
+    double doubtSince() override { return std::exchange(doubt_, 1e18); }
     void progress(int n) override { shown = n; }
 
     int wrong() {
@@ -246,6 +248,7 @@ private:
     long long ticks_ = 0, forwardAt_ = -100;
     int lefts_ = 0, rights_ = 0, clicks_ = 0;
     Lost lost_ = Lost::No;
+    double doubt_ = 1e18;
     unsigned dice_ = 7;
     bool w_ = false, s_ = false, a_ = false, d_ = false, wasW_ = false;
     std::vector<std::pair<Key, bool>> queue_;
@@ -385,6 +388,25 @@ static void fields() {
         }
 
     std::printf("  going to another window costs %.2f s, %.2f s at most\n", sum / times, longest);
+
+    // The last clicks before that got lost, or those before the user stops the field.
+    for (bool stopped : {false, true})
+        for (FieldWork work : {FieldWork::Both, FieldWork::Harvest})
+            for (double at = 2600; at < 60000; at += 770) {
+                TestField g(16, 16);
+                g.deaf = 150;
+                g.deafFrom = at - g.deaf;
+                (stopped ? g.breakAt : g.leaveAt) = at;
+                FieldProgress p;
+                FieldEnd end = workField(g, 16, 16, p, work);
+                if (end == FieldEnd::Interrupted) {
+                    g.waitUntil(g.now() + 500);
+                    end = workField(g, 16, 16, p, work);
+                }
+                CHECK(end == FieldEnd::Done);
+                g.wrong();
+                for (size_t i = 0; i < g.cut.size(); ++i) CHECK(g.cut[i] && (work == FieldWork::Harvest || (g.sown[i] && g.crop[i])));
+            }
 
     // The user opens a menu with Esc: no clicks in it, and later the field goes on.
     for (double at = 5000; at < 60000; at += 1330) {
