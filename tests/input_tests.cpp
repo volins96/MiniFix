@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Runs the real tools against windows of another process and counts what
 // arrives there. Moves the mouse and types, so do not touch the computer.
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <string>
+#include <thread>
 
 #include "../src/engine.h"
 #include "../src/platform/keys.h"
 #include "../src/platform/output.h"
+#include "../src/platform/windows_list.h"
 #include "check.h"
+
+#include <mmsystem.h>
 
 using namespace mf;
 
@@ -17,41 +22,109 @@ struct Shared {
     LONG down[4], up[4];           // left, right, middle
     LONG keyDown[256], keyUp[256];  // by scan code
     LONG order[64], orderCount;
-    LONG moves;
+    LONG moves, activations;
+    LPARAM clickedAt;
     LONGLONG clickTime[4096];
     LONG clickTimes;
+    // A little Minecraft with a field of 4 x 3 blocks, north and east of 0, 1.
+    LONG playing, menu, menuClicks, cut[12], sown[12];
+    double x, z, yaw;
 };
 
 static Shared* g_shared;
 constexpr UINT kToFront = WM_APP + 1;
+
+static std::atomic<int> g_lefts{0}, g_rights{0};
+static std::atomic<bool> g_held[256];
+
+static void copyPlace(HWND w) {
+    wchar_t text[160];
+    int n = swprintf(text, 160, L"/execute in minecraft:overworld run tp @s %.2f 64.94 %.2f %.2f 90.00", g_shared->x, g_shared->z, g_shared->yaw) + 1;
+    HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, n * sizeof(wchar_t));
+    memcpy(GlobalLock(mem), text, n * sizeof(wchar_t));
+    GlobalUnlock(mem);
+    if (!OpenClipboard(w)) return;
+    EmptyClipboard();
+    SetClipboardData(CF_UNICODETEXT, mem);
+    CloseClipboard();
+}
+
+// Moves the player 20 times a second.
+static void playMinecraft() {
+    Shared& s = *g_shared;
+    timeBeginPeriod(1);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    LARGE_INTEGER f, t;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&t);
+    double vx = 0, vz = 0;
+    bool ripe[12];
+    for (LONGLONG next = t.QuadPart;;) {
+        for (QueryPerformanceCounter(&t); t.QuadPart < next; QueryPerformanceCounter(&t)) Sleep(1);
+        next += f.QuadPart / 20;
+        int lefts = g_lefts.exchange(0), rights = g_rights.exchange(0);
+        if (!s.playing) {
+            vx = vz = 0;
+            for (bool& r : ripe) r = true;
+            continue;
+        }
+        int column = static_cast<int>(std::floor(s.x)), row = static_cast<int>(std::floor(1 - s.z));
+        int at = column >= 0 && column < 4 && row >= 0 && row < 3 ? row * 4 + column : -1;
+        if (s.menu) at = -1;
+        if (at >= 0 && lefts && ripe[at]) { ripe[at] = false; ++s.cut[at]; }
+        if (at >= 0 && rights && !ripe[at]) { ripe[at] = true; ++s.sown[at]; }
+        if (s.menu) {
+            s.menuClicks += lefts;
+            for (auto& held : g_held) held = false;
+        }
+        double ahead = g_held[0x11] - g_held[0x1F], side = g_held[0x20] - g_held[0x1E];
+        double a = ahead && side ? 0.0707 : 0.098, turn = s.yaw * 3.14159265358979 / 180;
+        vx += a * (-ahead * std::sin(turn) - side * std::cos(turn));
+        vz += a * (ahead * std::cos(turn) - side * std::sin(turn));
+        s.x = s.x + vx;
+        s.z = s.z + vz;
+        vx = std::fabs(vx * 0.546) < 0.003 ? 0 : vx * 0.546;
+        vz = std::fabs(vz * 0.546) < 0.003 ? 0 : vz * 0.546;
+    }
+}
 
 static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     Shared& s = *g_shared;
     int scan = static_cast<int>(lp >> 16 & 0xFF);
     switch (m) {
         case WM_LBUTTONDOWN: {
+            ++g_lefts;
             LARGE_INTEGER t;
             QueryPerformanceCounter(&t);
             if (s.clickTimes < 4096) s.clickTime[s.clickTimes++] = t.QuadPart;
             ++s.down[0];
+            s.clickedAt = lp;
             return 0;
         }
         case WM_LBUTTONUP: ++s.up[0]; return 0;
-        case WM_RBUTTONDOWN: ++s.down[1]; return 0;
+        case WM_RBUTTONDOWN: ++g_rights; ++s.down[1]; return 0;
         case WM_RBUTTONUP: ++s.up[1]; return 0;
         case WM_MBUTTONDOWN: ++s.down[2]; return 0;
         case WM_MBUTTONUP: ++s.up[2]; return 0;
         case WM_MOUSEMOVE: ++s.moves; return 0;
+        case WM_ACTIVATE: s.activations += LOWORD(wp) != WA_INACTIVE; break;
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
             if (!(lp >> 30 & 1)) {
                 ++s.keyDown[scan];
+                g_held[scan] = true;
+                if (scan == 1 && s.playing) s.menu = !s.menu;  // Esc
+                if (scan == 0x2E && g_held[0x3D] && s.playing) copyPlace(w);
                 if (s.orderCount < 64) s.order[s.orderCount++] = scan;
             }
+            return 0;
+        case WM_KILLFOCUS:  // as Minecraft does
+            for (auto& held : g_held) held = false;
             return 0;
         case WM_KEYUP:
         case WM_SYSKEYUP:
             ++s.keyUp[scan];
+            g_held[scan] = false;
             if (s.orderCount < 64) s.order[s.orderCount++] = -scan;
             return 0;
         case kToFront: {
@@ -81,6 +154,7 @@ static int runTarget(const wchar_t* name, int x) {
     wc.lpszClassName = L"MiniFixTestTarget";
     RegisterClassW(&wc);
     g_shared->window = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, name, WS_POPUP | WS_VISIBLE, x, 100, 300, 300, nullptr, nullptr, wc.hInstance, nullptr);
+    std::thread(playMinecraft).detach();
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) DispatchMessageW(&msg);
     return 0;
@@ -338,6 +412,266 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(panics == 1 && engine.activeCount() == 0);
         CHECK(waitFor([&] { return game.s->keyUp[E] >= 1 && game.s->up[0] >= 1; }, 300));
         CHECK(!isKeyDown(keyboardKey(E)) && !isKeyDown(mouseKey(MouseLeft)));
+
+        std::printf("background macro\n");
+        engine.stopAll();
+        p = emptyProfile("Test");
+        panicKey = keyboardKey(F8);
+        device.clear();
+        BackgroundConfig& b = p.background;
+        b.hotkey = keyboardKey(F6);
+        b.waitInFront = true;
+        b.field = false;
+        b.steps = {{StepType::Click, mouseKey(MouseLeft), Direction::Right, 0.1, 0.5, 0.25}, {StepType::HoldKey, keyboardKey(W), Direction::Right, 0.1}};
+        b.gap = 0.1;
+        b.loop = LoopMode::Count;
+        b.count = 3;
+        apply();
+        CHECK(!engine.start(Tool::Background));  // no game chosen
+        b.exe = gameExe;
+        p.lock.on = true;  // for the other tools; it has no window, but this tool does not need it
+        apply();
+        // `game` is in the back now, `other` is what the user plays.
+        auto play = [&] { engine.stopAll(); Sleep(50); other.front(); Sleep(100); game.clear(); other.clear(); };
+        play();
+        refused = 0;
+        GetCursorPos(&from);
+        userTap(F6);
+        CHECK(waitFor([&] { return engine.status(Tool::Background).state == RunState::Running; }, 500));
+        CHECK(waitFor([&] { return off(Tool::Background); }, 5000));
+        Sleep(100);
+        GetCursorPos(&to);
+        std::printf("  back: %ld clicks at %d,%d, %ld keys\n", game.s->down[0], LOWORD(game.s->clickedAt), HIWORD(game.s->clickedAt), game.s->keyDown[W]);
+        CHECK(game.s->down[0] == 3 && game.s->up[0] == 3 && game.s->keyDown[W] == 3 && game.s->keyUp[W] == 3);
+        CHECK(game.s->clickedAt == MAKELPARAM(150, 75) && game.s->activations == 0 && refused == 0);
+        CHECK(other.s->down[0] == 0 && other.s->keyDown[W] == 0 && GetForegroundWindow() == other.s->window);
+        CHECK(from.x == to.x && from.y == to.y);
+
+        std::printf("  the user goes to that game and back, minimizes it, plays with another tool\n");
+        b.steps = {{StepType::HoldKey, keyboardKey(W), Direction::Right, 30}};
+        b.loop = LoopMode::Unlimited;
+        p.lock = {};
+        p.mouse.hotkey = keyboardKey(F7);
+        apply();
+        play();
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return game.s->keyDown[W] == 1; }, 1000));
+        userTap(F7);
+        CHECK(waitFor([&] { return other.s->down[0] >= 3; }, 2000) && game.s->down[0] == 0 && engine.activeCount() == 2 && engine.activeInFront() == 1);
+        userTap(F7);
+        game.front();
+        CHECK(waitFor([&] { return engine.status(Tool::Background).hint == Hint::GameFront && game.s->keyUp[W] == 1; }, 500));
+        Sleep(300);
+        CHECK(game.s->keyDown[W] == 1 && engine.status(Tool::Background).state == RunState::Waiting);
+        other.front();
+        CHECK(waitFor([&] { return game.s->keyDown[W] == 2; }, 1000));
+        ShowWindowAsync(game.s->window, SW_SHOWMINNOACTIVE);
+        CHECK(waitFor([&] { return engine.status(Tool::Background).hint == Hint::GameMinimized && game.s->keyUp[W] == 2; }, 1000));
+        ShowWindowAsync(game.s->window, SW_SHOWNOACTIVATE);
+        CHECK(waitFor([&] { return game.s->keyDown[W] == 3; }, 1000));
+        panics = 0;
+        userTap(F8);
+        CHECK(panics == 1 && off(Tool::Background) && waitFor([&] { return game.s->keyUp[W] == 3; }, 300));
+
+        std::printf("  holds, lets go and waits, again and again\n");
+        b.steps = {{StepType::Click, mouseKey(MouseLeft), Direction::Right, 1, 0.5, 0.25, 1.5}};
+        b.gap = 0;
+        apply();
+        play();
+        userTap(F6);
+        for (int i = 1; i <= 2; ++i) {
+            CHECK(waitFor([&] { return game.s->down[0] == i; }, 1700));
+            Sleep(700);
+            CHECK(game.s->up[0] == i - 1);
+            CHECK(waitFor([&] { return game.s->up[0] == i; }, 600));
+            Sleep(1100);
+            CHECK(game.s->down[0] == i);  // still waiting
+        }
+        CHECK(waitFor([&] { return game.s->down[0] == 3; }, 700));
+        CHECK(game.s->clickedAt == MAKELPARAM(150, 75) && other.s->down[0] == 0);
+        game.front();
+        CHECK(waitFor([&] { return game.s->up[0] == 3; }, 500));
+        other.front();
+        CHECK(waitFor([&] { return game.s->down[0] == 4; }, 1500));
+        userTap(F6);
+        CHECK(waitFor([&] { return off(Tool::Background) && game.s->up[0] == 4; }, 500));
+
+        std::printf("  goes on while the user is in that game\n");
+        b.waitInFront = false;
+        b.steps = {{StepType::Click, mouseKey(MouseLeft), Direction::Right, 0.1, 0.5, 0.25, 0.2}};
+        apply();
+        play();
+        userTap(F6);
+        CHECK(waitFor([&] { return game.s->down[0] >= 2; }, 2000));
+        game.front();
+        LONG before = game.s->down[0], moves = game.s->moves;
+        CHECK(waitFor([&] { return game.s->down[0] >= before + 4; }, 2500) && engine.status(Tool::Background).state == RunState::Running);
+        CHECK(game.s->moves <= moves + 1);  // the view of the user stays as it is
+        userTap(F6);
+        CHECK(waitFor([&] { return off(Tool::Background) && game.s->up[0] == game.s->down[0]; }, 500));
+
+        std::printf("  a held key is pressed again when the game has let go of it\n");
+        b.steps = {{StepType::HoldKey, keyboardKey(W), Direction::Right, 30}};
+        apply();
+        play();
+        game.front();
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return game.s->keyDown[W] == 1; }, 1000));
+        Sleep(200);
+        other.front();
+        CHECK(waitFor([&] { return game.s->keyDown[W] == 2; }, 1000) && game.s->keyUp[W] == 1);
+        Sleep(500);
+        CHECK(game.s->keyDown[W] == 2 && other.s->keyDown[W] == 0);
+        engine.stop(Tool::Background);
+
+        std::printf("  a field of 4 x 3 blocks\n");
+        auto copy = [&](const wchar_t* text) {
+            size_t n = (wcslen(text) + 1) * sizeof(wchar_t);
+            HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, n);
+            memcpy(GlobalLock(mem), text, n);
+            GlobalUnlock(mem);
+            CHECK(OpenClipboard(other.s->window));
+            EmptyClipboard();
+            SetClipboardData(CF_UNICODETEXT, mem);
+            CloseClipboard();
+        };
+        auto copied = [&](const wchar_t* text) {
+            if (!OpenClipboard(nullptr)) return false;
+            HANDLE h = GetClipboardData(CF_UNICODETEXT);
+            bool same = h && !wcscmp(static_cast<const wchar_t*>(GlobalLock(h)), text);
+            if (h) GlobalUnlock(h);
+            CloseClipboard();
+            return same;
+        };
+        b.field = true;
+        b.columns = 4;
+        b.rows = 3;
+        apply();
+        copy(L"what the user copied");
+        // Three tries: this computer is shared, and a late key can cost a block.
+        bool good = false;
+        for (int tries = 0; tries < 3 && !good; ++tries) {
+            play();
+            game.s->x = 0.3;
+            game.s->z = 0.7;
+            game.s->yaw = 180;
+            game.s->playing = 1;
+            CHECK(engine.start(Tool::Background));
+            if (!waitFor([&] { return off(Tool::Background); }, 30000)) break;
+            Sleep(150);
+            LONG cut = 0, sown = 0;
+            for (int k = 0; k < 12; ++k) { cut += game.s->cut[k] > 0; sown += game.s->sown[k] > 0; }
+            std::printf("  hint %d, %ld cut, %ld sown, player at %.2f %.2f\n", static_cast<int>(engine.status(Tool::Background).hint), cut, sown, game.s->x, game.s->z);
+            good = engine.status(Tool::Background).hint == Hint::FieldDone && cut == 12 && sown == 12;
+        }
+        CHECK(good && engine.fieldLeftAt() == 0);
+        CHECK(copied(L"what the user copied"));
+        CHECK(other.s->down[0] == 0 && other.s->keyDown[W] == 0 && GetForegroundWindow() == other.s->window);
+
+        std::printf("  the field is stopped and goes on, also with the game in front\n");
+        play();
+        game.s->x = game.s->z = 0.5;
+        game.s->yaw = 180;
+        game.s->playing = 1;
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return engine.status(Tool::Background).count >= 5; }, 15000));
+        engine.stop(Tool::Background);
+        int left = engine.fieldLeftAt();
+        CHECK(left >= 5 && left < 12);
+        Sleep(400);
+        ZeroMemory(game.s->cut, sizeof game.s->cut);
+        game.front();
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return off(Tool::Background); }, 30000) && engine.status(Tool::Background).hint == Hint::FieldDone);
+        CHECK(game.s->cut[0] == 0);
+
+        std::printf("  the user leaves the game while the player walks\n");
+        b.columns = 1;  // one long way
+        b.rows = 12;
+        apply();
+        good = false;
+        for (int tries = 0; tries < 3 && !good; ++tries) {
+            play();
+            game.s->x = game.s->z = 0.5;
+            game.s->yaw = 180;
+            game.s->playing = 1;
+            game.front();
+            CHECK(engine.start(Tool::Background));
+            CHECK(waitFor([&] { return engine.status(Tool::Background).count >= 5; }, 15000));
+            other.front();
+            const LONG before = game.s->down[0];
+            if (!waitFor([&] { return off(Tool::Background); }, 30000)) break;
+            std::printf("  hint %d, %ld more clicks, player at %.2f %.2f\n", static_cast<int>(engine.status(Tool::Background).hint), game.s->down[0] - before, game.s->x, game.s->z);
+            good = engine.status(Tool::Background).hint == Hint::FieldDone && game.s->down[0] - before <= 11 && std::fabs(game.s->z + 10.5) < 0.5;
+        }
+        CHECK(good && other.s->down[0] == 0 && other.s->keyDown[W] == 0);
+
+        std::printf("  the user opens the menu of the game and leaves it\n");
+        play();
+        game.s->x = game.s->z = 0.5;
+        game.s->yaw = 180;
+        game.s->playing = 1;
+        game.front();
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return engine.status(Tool::Background).count >= 5; }, 15000));
+        userTap(1);  // Esc
+        CHECK(waitFor([&] { return game.s->menu == 1; }, 500));
+        Sleep(1000);
+        other.front();
+        CHECK(waitFor([&] { return off(Tool::Background); }, 40000) && engine.status(Tool::Background).hint == Hint::FieldDone);
+        std::printf("  menu %ld, %ld clicks in it, player at %.2f %.2f\n", game.s->menu, game.s->menuClicks, game.s->x, game.s->z);
+        CHECK(game.s->menu == 0 && game.s->menuClicks <= 2 && std::fabs(game.s->z + 10.5) < 0.5);
+        b.columns = 4;
+        b.rows = 3;
+        apply();
+
+        std::printf("  a player who looks the wrong way, and a game without an answer\n");
+        play();
+        game.s->x = game.s->z = 0.5;
+        game.s->yaw = 150;
+        game.s->playing = 1;
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return off(Tool::Background); }, 3000) && engine.status(Tool::Background).hint == Hint::FieldLook);
+        game.s->playing = 0;
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return off(Tool::Background); }, 4000) && engine.status(Tool::Background).hint == Hint::FieldNoPlace);
+        CHECK(copied(L"what the user copied"));
+        b.field = false;
+
+        std::printf("  trial\n");
+        b.steps = {{StepType::Wait, {}, Direction::Right, 5}, {StepType::Click, mouseKey(MouseRight), Direction::Right, 0.1, 0.5, 0.5}};
+        apply();
+        play();
+        CHECK(engine.start(Tool::Background, kTryRun));
+        Sleep(2000);
+        CHECK(game.s->down[1] == 0 && engine.status(Tool::Background).count == 0);
+        CHECK(waitFor([&] { return off(Tool::Background); }, 12000));
+        Sleep(50);
+        CHECK(game.s->down[1] == kTryCount && game.s->up[1] == kTryCount && engine.status(Tool::Background).hint == Hint::TryDone);
+
+        std::printf("  two windows of one program, and a game that closes\n");
+        {
+            Target second(self, L"MiniFixTestSecond", 900);
+            CHECK(!engine.start(Tool::Background));  // which one?
+            b.title = "MiniFixTestSecond";
+            apply();
+            CHECK(findGame(b.exe, b.title, nullptr).window == second.s->window);
+            b.title.clear();
+            b.window = reinterpret_cast<UINT_PTR>(second.s->window);
+            b.gap = 0;
+            b.steps.erase(b.steps.begin());
+            apply();
+            play();
+            CHECK(engine.start(Tool::Background));
+            CHECK(waitFor([&] { return second.s->down[1] >= 2; }, 2000) && game.s->down[1] == 0);
+            TerminateProcess(second.p.hProcess, 0);
+            CHECK(waitFor([&] { return off(Tool::Background); }, 1000) && engine.status(Tool::Background).hint == Hint::GameClosed);
+        }
+        refused = 0;
+        b.exe = "not-open.exe";
+        apply();
+        userTap(F6);
+        CHECK(off(Tool::Background) && refused == 100);
     }
     Sleep(100);
     DeleteFileW(otherExe.c_str());

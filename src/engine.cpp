@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "engine.h"
 
+#include <algorithm>
+
 #include "platform/keys.h"
 #include "platform/windows_list.h"
 
@@ -16,7 +18,7 @@ Engine::Engine(std::function<void()> changed, std::function<void()> panicked, st
 
 Engine::~Engine() { stopAll(); }
 
-std::unique_ptr<Runner> Engine::make(Tool tool, int macroId) const {
+std::unique_ptr<Runner> Engine::make(Tool tool, int macroId) {
     switch (tool) {
         case Tool::Mouse: return makeMouseMacro(profile_.mouse, profile_.lock);
         case Tool::Keyboard: {
@@ -24,6 +26,12 @@ std::unique_ptr<Runner> Engine::make(Tool tool, int macroId) const {
             return m && !m->actions.empty() ? makeKeyboardMacro(*m, profile_.lock) : nullptr;
         }
         case Tool::AntiAfk: return profile_.afk.steps.empty() ? nullptr : makeAntiAfk(profile_.afk, profile_.lock);
+        case Tool::Background: {
+            const BackgroundConfig& c = profile_.background;
+            if (!c.field && !c.firstAction()) return nullptr;
+            HWND game = findGame(c.exe, c.title, reinterpret_cast<HWND>(static_cast<UINT_PTR>(c.window))).window;
+            return game && !blocksInput(game) ? makeBackgroundMacro(c, game, macroId == kTryRun, field_) : nullptr;
+        }
     }
     return nullptr;
 }
@@ -31,6 +39,11 @@ std::unique_ptr<Runner> Engine::make(Tool tool, int macroId) const {
 // Text that changes when a setting of the tool changes.
 std::string Engine::fingerprint(Tool tool, int macroId) const {
     Profile p;
+    if (tool == Tool::Background) {
+        p.background = profile_.background;
+        p.background.tried = BackgroundConfig::Untried;
+        return profileToText(p) + std::to_string(p.background.window);
+    }
     p.lock = profile_.lock;
     if (tool == Tool::Mouse) p.mouse = profile_.mouse;
     if (tool == Tool::AntiAfk) p.afk = profile_.afk;
@@ -56,6 +69,7 @@ void Engine::configure(const Profile& profile, Key panicKey, const std::string& 
     add(profile.mouse.hotkey, Tool::Mouse, 0, profile.mouse.whileHeld && !profile.mouse.holdButton, false);
     for (const Macro& m : profile.keyboard.macros) add(m.hotkey, Tool::Keyboard, m.id, m.mode == RunMode::WhileHeld, false);
     add(profile.afk.hotkey, Tool::AntiAfk, 0, false, false);
+    add(profile.background.hotkey, Tool::Background, 0, false, false);
     bindings_ = std::move(list);
 
     bool keyboard = false, mouse = false;
@@ -81,7 +95,7 @@ void Engine::block(Block b) {
 
 bool Engine::startLocked(Tool tool, int macroId) {
     stopLocked(tool);
-    if (profile_.lock.on && profile_.lock.exe.empty()) return false;
+    if (tool != Tool::Background && profile_.lock.on && profile_.lock.exe.empty()) return false;
     Slot& s = slots_[static_cast<int>(tool)];
     s.runner = make(tool, macroId);
     if (!s.runner) return false;
@@ -134,8 +148,19 @@ void Engine::toggle(Tool tool, int macroId) {
 ToolStatus Engine::status(Tool tool) const {
     Guard g(mutex_);
     const Slot& s = slots_[static_cast<int>(tool)];
-    if (!s.running()) return {};
-    return {s.runner->state(), s.runner->count(), s.runner->activeSeconds(), s.macroId};
+    if (!s.running()) {
+        ToolStatus off;
+        if (s.runner) off.hint = s.runner->hint();
+        return off;
+    }
+    return {s.runner->state(), s.runner->count(), s.runner->activeSeconds(), s.macroId, s.runner->hint()};
+}
+
+int Engine::fieldLeftAt() const {
+    Guard g(mutex_);
+    const BackgroundConfig& b = profile_.background;
+    if (slots_[static_cast<int>(Tool::Background)].running() || field_.columns != b.columns || field_.rows != b.rows || field_.work != b.work) return 0;
+    return field_.next > 0 && field_.next < field_.total ? std::max(1, field_.shown()) : 0;
 }
 
 int Engine::activeCount() const {
@@ -145,7 +170,17 @@ int Engine::activeCount() const {
     return n;
 }
 
+int Engine::activeInFront() const {
+    Guard g(mutex_);
+    return activeCount() - slots_[static_cast<int>(Tool::Background)].running();
+}
+
 void Engine::startByKey(Tool tool, int macroId) {
+    if (tool == Tool::Background) {
+        // It has a window of its own, so the window lock does not matter.
+        if (!start(tool, macroId) && refused_) refused_(tool);
+        return;
+    }
     bool noWindow = profile_.lock.on && profile_.lock.exe.empty();
     if (!noWindow && shortcutAllowedHere()) start(tool, macroId);
     else if (refused_) refused_(tool);

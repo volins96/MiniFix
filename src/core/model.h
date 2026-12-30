@@ -94,6 +94,8 @@ struct Step {
     Key key;  // HoldKey: keyboard key, Click: mouse button
     Direction dir = Direction::Right;
     double seconds = 1;
+    double x = -1, y = -1;  // Auto-Farm clicks: share of the game window
+    double after = 0;  // Auto-Farm: seconds to wait after letting go
 };
 
 enum class LoopMode { Count, Duration, Unlimited };
@@ -109,6 +111,36 @@ struct AfkConfig {
     double loopSeconds() const;
 };
 
+constexpr double kTapSeconds = 0.1;  // a short click or key press
+
+// What the player does on every block of a field.
+enum class FieldWork { Both, Harvest, Collect };  // Both: harvest and replant
+
+// Auto-Farm: repeats its steps in a window that is not in front.
+struct BackgroundConfig : AfkConfig {
+    enum Tried { Untried, Worked, Disturbed, Failed };
+    static constexpr int kMaxField = 32;  // blocks
+    static constexpr int kMaxSeedSlots = 9;
+
+    BackgroundConfig() {
+        gap = 0;  // every step has a wait of its own
+        loop = LoopMode::Unlimited;
+    }
+    const Step* firstAction() const;  // the first click or key
+
+    bool field = true;  // work on a field instead of repeating the steps
+    FieldWork work = FieldWork::Both;
+    int seedSlots = 4;  // slots with seeds, from the first one on
+    int columns = 9, rows = 9;
+
+    bool waitInFront = false;  // wait while the user is in this game
+
+    std::string exe;
+    std::string title;    // tells several windows of one program apart
+    uint64_t window = 0;  // the chosen window, only until the program closes
+    Tried tried = Untried;  // what the user said after a trial in this game
+};
+
 struct WindowLock {
     bool on = false;
     std::string exe;    // "javaw.exe"
@@ -121,6 +153,7 @@ struct Profile {
     MouseConfig mouse;
     KeyboardConfig keyboard;
     AfkConfig afk;
+    BackgroundConfig background;
     WindowLock lock;
 };
 

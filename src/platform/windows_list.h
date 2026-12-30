@@ -10,10 +10,19 @@ namespace mf {
 struct OpenWindow {
     std::string title;
     std::string exe;
+    HWND window = nullptr;
 };
 
 // Windows the user can see and switch to, without MiniFix itself.
 std::vector<OpenWindow> listOpenWindows();
+
+// The window of the background macro: the chosen one while it is open, otherwise
+// the one of that program. `several`: more than one fits and the user has to choose.
+struct GameWindow {
+    HWND window = nullptr;
+    bool several = false;
+};
+GameWindow findGame(const std::string& exe, const std::string& title, HWND chosen);
 
 // File name of the program that owns the window, for example "javaw.exe".
 std::string exeOfWindow(HWND window);

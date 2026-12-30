@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Clicks and presses keys in a game that is not in front, while the user plays
+// another one. If the user wants, it pauses while they are in that game.
+#include "../core/field.h"
+#include "../platform/clipboard.h"
+#include "../platform/window_input.h"
+#include "step_loop.h"
+
+#include <utility>
+
+namespace mf {
+namespace {
+
+constexpr double kLeaveMs = 300;   // a game that has just lost the focus may still let go of its keys
+constexpr double kWatchMs = 25;    // how often a held key looks whether the user left the game
+constexpr double kSettleMs = 3000;  // the main game has to be in front this long before a trial
+constexpr double kTryLongest = 3;  // seconds; a trial holds and waits like the step, but not longer
+
+class BackgroundMacro : public StepLoop {
+public:
+    BackgroundMacro(const BackgroundConfig& c, HWND game) : StepLoop(c, {}), game_(game), waitInFront_(c.waitInFront), input_(game) {}
+    ~BackgroundMacro() override { stop(); }
+
+protected:
+    bool press(Key key, double x, double y, bool hover = true) {
+        // In front, a mouse move would turn the view that the user holds.
+        if (hover && inFront(GetForegroundWindow())) hover = false;
+        if (input_.press(key, x, y, hover)) return true;
+        setHint(IsWindow(game_) ? Hint::GameBlocked : Hint::GameClosed);
+        requestStop();
+        return false;
+    }
+    void release(Key key) { input_.release(key); }
+
+    void hold(const Step& s, double seconds) {
+        if (!wait(0) || !press(s.key, s.x, s.y)) return;
+        lostKeys();
+        for (const double end = now() + seconds * 1000; !interrupted() && !timeIsUp();) {
+            const double left = end - now();
+            if (left <= 0) break;
+            pause(std::min(left, kWatchMs) / 1000);
+            if (lostKeys() == FieldGame::Lost::No || end - now() < kLeaveMs * 2 || !wait(kLeaveMs)) continue;
+            release(s.key);  // the game has let go of it: press it again
+            if (!press(s.key, s.x, s.y)) return;
+        }
+        release(s.key);
+    }
+
+    // A game lets go of all keys when the user goes to another window or opens a menu.
+    FieldGame::Lost lostKeys() {
+        const HWND front = GetForegroundWindow();
+        const bool escape = GetAsyncKeyState(VK_ESCAPE) != 0;  // down, or pressed since the last call
+        if (!front) return FieldGame::Lost::No;  // a switch is in progress
+        const bool was = wasFront_, wasEscape = wasEscape_;
+        wasFront_ = front == game_;
+        wasEscape_ = wasFront_ && escape;
+        if (wasEscape_ && !wasEscape) return FieldGame::Lost::Menu;
+        return was && !wasFront_ ? FieldGame::Lost::Left : FieldGame::Lost::No;
+    }
+
+    void run(const Step& s) override {
+        if (s.type == StepType::Wait) return pause(s.seconds);
+        if (s.type == StepType::Move) return;
+        hold(s, s.seconds);
+        if (!interrupted() && s.after > 0) pause(s.after);
+    }
+
+    bool step() override {
+        if (!settled()) return true;
+        return StepLoop::step();
+    }
+
+    bool settled() {
+        if (left_ && !wait(kLeaveMs)) return false;
+        left_ = false;
+        return true;
+    }
+
+    virtual Hint quietHint() const { return Hint::None; }  // while it works
+    bool inFront(HWND front) const { return front && (front == game_ || GetAncestor(front, GA_ROOTOWNER) == game_); }
+
+    const HWND game_;
+
+private:
+    bool allowed() override {
+        if (!IsWindow(game_)) {
+            setHint(Hint::GameClosed);
+            requestStop();
+            return false;
+        }
+        Hint h = Hint::None;
+        if (IsIconic(game_) || !IsWindowVisible(game_)) {
+            h = Hint::GameMinimized;
+        } else if (waitInFront_) {
+            const HWND front = GetForegroundWindow();
+            // No window: a switch is in progress.
+            if (front ? inFront(front) : hint() == Hint::GameFront) h = Hint::GameFront;
+        }
+        setHint(h == Hint::None ? quietHint() : h);
+        return h == Hint::None;
+    }
+
+    void releaseAll() override {
+        input_.releaseAll();
+        left_ = true;
+    }
+
+    const bool waitInFront_;
+    WindowInput input_;
+    bool wasFront_ = false, wasEscape_ = false;
+    bool left_ = true;  // the user may have been in that game just now
+};
+
+// The "Try" button: sends the first click or key a few times, so that the user
+// can see whether the game accepts it.
+class BackgroundTrial final : public BackgroundMacro {
+public:
+    BackgroundTrial(const BackgroundConfig& c, HWND game) : BackgroundMacro(c, game) {
+        if (const Step* s = c.firstAction()) first_ = *s;
+    }
+    ~BackgroundTrial() override { stop(); }
+
+private:
+    bool step() override {
+        if (first_.type == StepType::Wait) return false;
+        for (double since = now(); now() - since < kSettleMs;) {
+            if (!wait(50)) return true;
+            DWORD pid = 0;
+            GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+            if (!pid || pid == GetCurrentProcessId()) since = now();
+        }
+        while (count() < kTryCount) {
+            hold(first_, std::min(first_.seconds, kTryLongest));
+            if (interrupted()) return true;
+            setCount(count() + 1);
+            if (!wait(std::clamp(first_.after, 0.4, kTryLongest) * 1000)) return true;
+        }
+        setHint(Hint::TryDone);
+        return false;
+    }
+
+    Step first_;  // Wait if there is none
+};
+
+// Works on a field once. After an interruption it goes on where it was.
+class FieldRun final : public BackgroundMacro, private FieldGame {
+public:
+    FieldRun(const BackgroundConfig& c, HWND game, FieldProgress& p) : BackgroundMacro(c, game), columns_(c.columns), rows_(c.rows), work_(c.work), seedSlots_(c.seedSlots), progress_(p) {}
+    ~FieldRun() override { stop(); }
+
+private:
+    bool step() override {
+        if (!settled()) return true;
+        const FieldEnd end = workField(*this, columns_, rows_, progress_, work_, seedSlots_);
+        Hint why = Hint::None;
+        switch (end) {
+            case FieldEnd::Interrupted: return true;
+            case FieldEnd::Done: why = Hint::FieldDone; break;
+            case FieldEnd::NoPlace: why = Hint::FieldNoPlace; break;
+            case FieldEnd::Look: why = Hint::FieldLook; break;
+            case FieldEnd::Outside: why = Hint::FieldOutside; break;
+            case FieldEnd::Stuck: why = Hint::FieldStuck; break;
+        }
+        // The user may be looking around in the game or have a menu open. Only they end
+        // a field that has begun, so it waits until it can go on.
+        const bool begun = progress_.next > 0 && end != FieldEnd::Done;
+        if (begun) {
+            if (progress_.next != lastNext_) troubleSince_ = now(), escapes_ = 0;
+            lastNext_ = progress_.next;
+            const double since = now() - troubleSince_;
+            waitingFor_ = why;
+            setHint(why);
+            if (since > kTellMs && !told_) told_ = true, notify();
+            // The user left the game with its menu open. After an even number of keys
+            // everything is as before if that was not the reason.
+            const HWND front = GetForegroundWindow();
+            if ((end == FieldEnd::Stuck || end == FieldEnd::NoPlace) && front && !inFront(front) && escapes_ < kMostEscapes) {
+                ++escapes_;
+                const Key escape = keyboardKey(0x01);
+                if (!key(escape, true)) return true;
+                release(escape);
+            }
+            lost_ = Lost::No;
+            wait(since < 60000 ? kFieldPauseMs : kFieldPauseMs * 8);
+            return true;
+        }
+        waitingFor_ = Hint::None;
+        setHint(why);
+        return false;
+    }
+
+    Hint quietHint() const override { return waitingFor_; }
+
+    double now() override { return Runner::now(); }
+    bool waitUntil(double ms) override {
+        for (;;) {
+            if (!Runner::waitUntil(std::min(ms, now() + kWatchMs))) return false;
+            lost_ = std::max(lost_, BackgroundMacro::lostKeys());
+            if (now() >= ms) return true;
+        }
+    }
+    bool key(Key k, bool down) override {
+        if (interrupted()) return false;
+        // The game looks where the player looks, not at the mouse. At the edge a click
+        // does not meet a button if a menu is open after all.
+        if (down) return press(k, 0.01, 0.5);
+        release(k);
+        return true;
+    }
+    Lost lostKeys() override { return std::exchange(lost_, Lost::No); }
+    void progress(int block) override {
+        setCount(block);
+        if (waitingFor_ == Hint::None) return;
+        waitingFor_ = Hint::None;
+        setHint(Hint::None);
+        if (told_) told_ = false, notify();
+    }
+
+    // F3 + C: the game copies the place and the view of the player.
+    bool place(FieldPlace& at, bool& known) override {
+        const Key f3 = keyboardKey(0x3D), c = keyboardKey(0x2E);
+        known = false;
+        for (int tries = 0; tries < 2 && !known; ++tries) {
+            if (!clipboard_.remember()) {
+                if (!wait(100)) return false;
+                continue;
+            }
+            // All at once: holding both keys for long is a command to crash the game.
+            if (!key(f3, true) || !key(c, true)) return false;
+            release(c);
+            release(f3);
+            for (int ms = 0; ms < 600 && !known; ms += 4) {
+                // Not wait(): the answer has to be taken off the clipboard in any case.
+                Sleep(4);
+                if (!clipboard_.changed()) {
+                    if (ms > 200 && !wait(0)) return false;
+                    continue;
+                }
+                std::string text;
+                if (!clipboard_.text(text) || !parsePlace(text, at)) break;  // the user copied something
+                known = true;
+            }
+            if (known) clipboard_.giveBack();
+        }
+        return wait(0);
+    }
+
+    static constexpr double kTellMs = 8000;
+    static constexpr int kMostEscapes = 4;
+    static constexpr double kFieldPauseMs = 500;
+
+    const int columns_, rows_;
+    const FieldWork work_;
+    const int seedSlots_;
+    FieldProgress& progress_;
+    ClipboardLoan clipboard_;
+    std::atomic<Hint> waitingFor_{Hint::None};
+    Lost lost_ = Lost::No;
+    int lastNext_ = -1, escapes_ = 0;
+    bool told_ = false;  // the user has been told that the field cannot go on
+    double troubleSince_ = 0;
+};
+
+}  // namespace
+
+std::unique_ptr<Runner> makeBackgroundMacro(const BackgroundConfig& c, HWND game, bool trial, FieldProgress& progress) {
+    if (c.field) return std::make_unique<FieldRun>(c, game, progress);
+    if (trial) return std::make_unique<BackgroundTrial>(c, game);
+    return std::make_unique<BackgroundMacro>(c, game);
+}
+
+}  // namespace mf

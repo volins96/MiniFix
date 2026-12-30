@@ -1,6 +1,6 @@
 # MiniFix
 
-Free, open-source and lightweight gaming tools for Windows 11: mouse macro, keyboard macro and Anti-AFK, together in one small program.
+Free, open-source and lightweight gaming tools for Windows 11: mouse macro, keyboard macro, Anti-AFK and Auto-Farm, together in one small program.
 
 [Türkçe](README.tr.md)
 
@@ -11,10 +11,11 @@ Free, open-source and lightweight gaming tools for Windows 11: mouse macro, keyb
 - **Mouse macro**: clicks the left, right or middle button 5 to 100 times per second, or keeps it held down (off every time MiniFix starts). Manual mode adds exact speed, press share, varying speed and a click limit.
 - **Keyboard macro**: records keys and clicks, lets you edit every action and its delay, and plays the macro once, a set number of times, while a key is held, or until you press again.
 - **Anti-AFK**: repeats your own list of key presses, clicks, mouse moves and waits, by count, by time or without a limit.
+- **Auto-Farm**: sends clicks and keys to a second game while you play another one. Each step can hold a button or key for as long as you choose and then wait, for example to break a block and wait for the next one. **Field** harvests and replants a Minecraft field of up to 32 x 32 blocks at walking speed and goes on where it stopped (Minecraft Java 1.13 or newer). It can also only break the crops, or only pick up what lies on the ground, and you choose how many slots hold seeds. Your mouse and the game in front are not touched. It does not work in every game, so press **Try** first. The game must stay open on the screen, not minimized.
 
 Also in the program:
 
-- **Window lock**: macros only work in the game you choose. It is off every time MiniFix starts; your chosen game is remembered.
+- **Window lock**: the first three tools only work in the game you choose. It is off every time MiniFix starts; your chosen game is remembered.
 - **Panic key**: stops everything at once and releases held keys. It is F9 until you choose another.
 - **Sounds**: a short sound when a tool turns on or off, ours or your own file. Off until you turn it on.
 - **Profiles**: one for each game, with import and export.

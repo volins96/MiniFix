@@ -7,6 +7,7 @@
 #include <psapi.h>
 #include <winsafer.h>
 
+#include <cmath>
 #include <string>
 
 #include "../src/core/model.h"
@@ -250,6 +251,164 @@ static void adminGame(const wchar_t* exe, const wchar_t* self) {
     DestroyWindow(game);
 }
 
+// The background macro: chooses a game and a place, adds the click and tries it.
+static void backgroundPage(const wchar_t* exe, const std::wstring& settings, const Settings& before) {
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = gameProc;
+    wc.lpszClassName = L"TourGame";
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    RegisterClassW(&wc);
+    HWND game = CreateWindowExW(0, L"TourGame", L"Minecraft 1.21.11", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 40, 40, 700, 500, nullptr, nullptr, nullptr, nullptr);
+    HWND front = CreateWindowExW(0, L"TourGame", L"Main game", WS_OVERLAPPEDWINDOW, 900, 300, 500, 400, nullptr, nullptr, nullptr, nullptr);
+    pump(300);
+
+    Settings s = before;
+    s.lang = Lang::Turkish;
+    s.lightTheme = false;
+    CHECK(s.profile().background.field && s.profile().background.work == FieldWork::Both && s.profile().background.seedSlots == 4);  // the first thing a new user sees
+    s.profile().background.field = false;
+    CHECK(writeFile(settings, settingsToText(s)));
+    HANDLE process = start(exe);
+    RECT rc;
+    GetClientRect(g_window, &rc);
+    int w = rc.right * 96 / static_cast<int>(GetDpiForWindow(g_window));
+    click(130, 420);
+    shot(L"41-background");
+
+    click(w - 100, 295);  // choose a window
+    shot(L"41b-choose-game");
+    quit(process);
+
+    // Show the place, add the click, try it while another window is in front, and answer.
+    s.profile().background.exe = "ui_tour.exe";
+    s.profile().background.title = "Tour game";
+    SetWindowTextW(game, L"Tour game");
+    CHECK(writeFile(settings, settingsToText(s)));
+    process = start(exe);
+    click(130, 420);
+    click(355, 295);  // the shortcut
+    key(VK_F11);
+    shot(L"53-shortcut");
+    auto toEnd = [&] {
+        INPUT in{};
+        in.type = INPUT_MOUSE;
+        in.mi.dwFlags = MOUSEEVENTF_WHEEL;
+        in.mi.mouseData = static_cast<DWORD>(-20 * WHEEL_DELTA);
+        moveTo(262 + (w - 288) / 2, 80);
+        SendInput(1, &in, sizeof in);
+        Sleep(300);
+    };
+    int h = rc.bottom * 96 / static_cast<int>(GetDpiForWindow(g_window)), half = (w - 304) / 2;
+    toEnd();
+    shot(L"47-before-place");
+    click(389, h - 338);  // show the place
+    POINT place{200, 100};
+    ClientToScreen(game, &place);
+    pump(500);  // the game comes to the front first
+    SetCursorPos(place.x, place.y);
+    pump(1000);
+    POINT reached;
+    CHECK(GetCursorPos(&reached) && reached.x == place.x && reached.y == place.y);
+    CHECK(GetForegroundWindow() == game);
+    picture(L"48-place", {0, 0}, {GetSystemMetrics(SM_CXSCREEN), 700});
+    pump(4500);
+    shot(L"49-place-saved");
+    click(300, h - 286);  // hold instead of clicking
+    toEnd();
+    shot(L"54-hold");
+    click(262 + half - 120, h - 161);  // add
+    g_clicks = 0;
+    click(w - 110, h - 69);  // try
+    shot(L"50-trying");
+    ShowWindow(front, SW_SHOW);
+    SetForegroundWindow(front);
+    CHECK(GetForegroundWindow() == front);
+    pump(2000);
+    CHECK(g_clicks == 0);
+    pump(22500);
+    std::printf("clicks in the back: %ld\n", g_clicks);
+    CHECK(g_clicks == 10 && GetForegroundWindow() == front);
+    ShowWindow(front, SW_HIDE);
+    SetForegroundWindow(g_window);
+    Sleep(300);
+    toEnd();
+    shot(L"51-ask");
+    click(330, h - 66);  // it worked
+    Sleep(1200);
+    toEnd();
+    shot(L"52-answered");
+    quit(process);
+    std::string text;
+    Settings r;
+    CHECK(readFile(settings, text) && settingsFromText(text, r));
+    const BackgroundConfig& b = r.profile().background;
+    CHECK(b.tried == BackgroundConfig::Worked && b.steps.size() == 1);
+    CHECK(b.steps.size() == 1 && b.steps[0].seconds == 1 && b.steps[0].after == 1);
+    CHECK(b.hotkey == keyboardKey(0x57) && r.profile().keyboard.current().hotkey == before.profile().keyboard.current().hotkey);
+    GetClientRect(game, &rc);
+    CHECK(b.steps.size() == 1 && std::abs(b.steps[0].x * rc.right - 200) < 2 && std::abs(b.steps[0].y * rc.bottom - 100) < 2);
+
+    // The rest of the page, filled in.
+    s.profile().background.exe = "javaw.exe";
+    s.profile().background.title = "Minecraft 1.21.11";
+    s.profile().background.steps = {{StepType::Click, mouseKey(MouseLeft), Direction::Right, 2.25, 0.5, 0.5, 1.5}, {StepType::Wait, {}, Direction::Right, 1}, {StepType::HoldKey, keyboardKey(0x39), Direction::Right, 0.1, -1, -1, 0.5}};
+    for (Lang lang : {Lang::Turkish, Lang::Russian}) {
+        s.lang = lang;
+        s.profile().background.tried = lang == Lang::Turkish ? BackgroundConfig::Worked : BackgroundConfig::Failed;
+        if (lang == Lang::Russian) s.profile().background.exe = "RobloxPlayerBeta.exe";
+        CHECK(writeFile(settings, settingsToText(s)));
+        process = start(exe);
+        click(130, 420);
+        shot(lang == Lang::Turkish ? L"42-background-filled" : L"44-background-russian");
+        INPUT wheel{};
+        wheel.type = INPUT_MOUSE;
+        wheel.mi.dwFlags = MOUSEEVENTF_WHEEL;
+        wheel.mi.mouseData = static_cast<DWORD>(-20 * WHEEL_DELTA);
+        moveTo(262 + (w - 288) / 2, 80);
+        SendInput(1, &wheel, sizeof wheel);
+        shot(lang == Lang::Turkish ? L"43-background-end" : L"45-background-russian-end");
+        if (lang == Lang::Russian) {
+            SetWindowPos(g_window, nullptr, 0, 0, 960, 600, SWP_NOMOVE | SWP_NOZORDER);
+            shot(L"46-background-small");
+        }
+        quit(process);
+    }
+
+    // The field.
+    s.profile().background.field = true;
+    s.profile().background.exe = "javaw.exe";
+    for (Lang lang : {Lang::Russian, Lang::Turkish}) {
+        s.lang = lang;
+        CHECK(writeFile(settings, settingsToText(s)));
+        process = start(exe);
+        click(130, 420);
+        if (lang == Lang::Turkish) shot(L"55-field");
+        toEnd();
+        shot(lang == Lang::Turkish ? L"56-field-end" : L"57-field-russian");
+        if (lang == Lang::Turkish) {
+            click(444, h - 202);  // the 12th column, the 4th row
+            shot(L"58-field-resized");
+            quit(process);
+            CHECK(readFile(settings, text) && settingsFromText(text, r));
+            CHECK(r.profile().background.columns == 12 && r.profile().background.rows == 4 && r.profile().background.work == FieldWork::Both);
+            for (FieldWork work : {FieldWork::Harvest, FieldWork::Collect}) {
+                s.profile().background.work = work;
+                CHECK(writeFile(settings, settingsToText(s)));
+                process = start(exe);
+                click(130, 420);
+                toEnd();
+                shot(work == FieldWork::Harvest ? L"59-field-break" : L"60-field-collect");
+                if (work == FieldWork::Harvest) quit(process);
+            }
+        }
+        quit(process);
+    }
+    CHECK(readFile(settings, text) && settingsFromText(text, r));
+    CHECK(r.profile().background.field && r.profile().background.work == FieldWork::Collect);
+    DestroyWindow(front);
+    DestroyWindow(game);
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc == 3 && lstrcmpW(argv[1], L"--probe") == 0)
         return blocksInput(reinterpret_cast<HWND>(static_cast<UINT_PTR>(_wcstoui64(argv[2], nullptr, 10)))) ? 1 : 0;
@@ -459,6 +618,7 @@ int wmain(int argc, wchar_t** argv) {
     SetForegroundWindow(g_window);
     Sleep(200);
     click(nw - 90, 110);  // stop
+    for (int i = 0; i < 20 && windowIcon() != ready; ++i) Sleep(100);  // the icon follows a moment later
     CHECK(windowIcon() == ready);
     int side = 262 + (nw - 288 + 16) / 2;
     click(side + 30, 186);  // lock on again
@@ -531,6 +691,8 @@ int wmain(int argc, wchar_t** argv) {
     CHECK(readFile(settings, text) && settingsFromText(text, fresh) && fresh.profiles.size() == 4 && fresh.panicKey == keyboardKey(kScanF9));
     CHECK(readFile(settings + L".damaged", text) && text == "broken");
 
+    CHECK(writeFile(settings, settingsToText(s)));
+    backgroundPage(argv[1], settings, s);
     CHECK(writeFile(settings, settingsToText(s)));
     adminGame(argv[1], argv[0]);
     return testResult();

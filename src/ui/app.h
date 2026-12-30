@@ -16,7 +16,7 @@ public:
     int run(HINSTANCE instance, bool startInTray);
 
 private:
-    enum class Page { Mouse, Keyboard, AntiAfk, Profiles, Settings, Devices };
+    enum class Page { Mouse, Keyboard, AntiAfk, Background, Profiles, Settings, Devices };
     enum class Listen { None, Hotkey, Panic, Insert, Edit, Step };
     enum class Dialog { None, Risk, Windows, Name, Delete };
     enum class Job { NewProfile, RenameProfile, DeleteProfile, NewMacro, RenameMacro, DeleteMacro };
@@ -55,6 +55,16 @@ private:
     void updateTimer();
     void say(const std::string& s);
     bool pickFile(bool save, const std::string& name, std::wstring& path, bool sound = false);
+    // The background macro
+    HWND game() const { return findGame(background().exe, background().title, chosenGame()).window; }
+    HWND chosenGame() const { return reinterpret_cast<HWND>(static_cast<UINT_PTR>(background().window)); }
+    const BackgroundConfig& background() const { return s_.profile().background; }
+    std::string backgroundProblem() const;  // why it cannot start, or nothing
+    void chooseWindow(const OpenWindow& o);
+    void startTrial();
+    void pickSpot();  // starts or cancels it
+    void spotTick();
+    void endSpot();
     void openUrl(const wchar_t* url);
     // Runs after the current pass. For everything that opens a system dialog or
     // changes a list the page is looping over.
@@ -90,11 +100,17 @@ private:
     void bellPopup(Rect button);
     void dialogs(float w, float h);
     float toolHead(Tool tool, float x, float y, float w);
+    float stepsPanel(AfkConfig& f, bool background, float x, float y, float w, float minH);
+    float loopPanel(AfkConfig& f, float x, float y, float w, float minH);
+    float gamePanel(float x, float y, float w, float minH);
+    float fieldPanel(float x, float y, float w);
+    float tryPanel(float x, float y, float w);
     float hotkeyPanel(Tool tool, float x, float y, float w, float minH);
     float lockPanel(float x, float y, float w, float minH);
     float mousePage(float x, float y, float w);
     float keyboardPage(float x, float y, float w);
     float antiAfkPage(float x, float y, float w);
+    float backgroundPage(float x, float y, float w);
     float profilesPage(float x, float y, float w);
     float settingsPage(float x, float y, float w);
     float devicesPage(float x, float y, float w);
@@ -113,7 +129,9 @@ private:
     std::string num(double v, int decimals = 1) const { return formatNumber(v, decimals, s_.lang); }
     std::string buttonName(uint16_t button) const;
     std::string actionName(Key key) const;
-    std::string stepText(const Step& s) const;
+    std::string spotText(const Step& s) const;
+    std::string stepText(const Step& s, bool background) const;
+    std::string stepTiming(const Step& s) const;
     std::string statusText(Tool tool, const ToolStatus& st) const;
     Theme theme() const;
 
@@ -136,6 +154,7 @@ private:
     bool adminSeen_ = false, adminFront_ = false;
     int refused_ = -1;         // tool whose shortcut did nothing because of the window lock
     ULONGLONG refusedAt_ = 0;  // last time the user was told
+    bool fieldTrouble_ = false;
     int toolWas_[kToolCount]{};  // 0: off, otherwise 1 + macro id
     bool bell_ = false, visible_ = false, saveWarned_ = false, startsWithWindows_ = false;
     bool pointerOnMax_ = false, pressedOnMax_ = false;
@@ -149,6 +168,12 @@ private:
     struct { int delay = 0; bool mouse = false; Key key; uint16_t button = MouseLeft; } edit_;
     Step newStep_{StepType::HoldKey, {}, Direction::Right, 1};
     uint16_t stepButton_ = MouseLeft;
+    Step newBackStep_{StepType::Click, {}, Direction::Right, 1, -1, -1, 1};
+    bool newBackHold_ = false;  // hold for newBackStep_.seconds instead of a short press
+    int spotLeft_ = 0;         // seconds until the place under the mouse is taken
+    HWND spotHint_ = nullptr;  // tells them above the game
+    bool tryAsk_ = false;      // a trial has ended, how was it?
+    bool pickGame_ = false;    // the window list is for the background macro
 
     std::vector<OpenWindow> windows_;
     std::vector<Device> devices_;

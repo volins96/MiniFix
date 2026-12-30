@@ -19,7 +19,7 @@
 namespace mf {
 
 constexpr UINT kMsgEngine = WM_APP + 1, kMsgPanic = WM_APP + 2, kMsgTray = WM_APP + 3, kMsgUpdate = WM_APP + 4, kMsgRefused = WM_APP + 5;
-enum Timer : UINT_PTR { kTimerApply = 1, kTimerSave, kTimerToast, kTimerStatus, kTimerUpdate, kTimerFront };
+enum Timer : UINT_PTR { kTimerApply = 1, kTimerSave, kTimerToast, kTimerStatus, kTimerUpdate, kTimerFront, kTimerSpot };
 enum TrayCommand { kTrayOpen = 1, kTrayPanic, kTrayExit };
 static UINT g_msgShow, g_msgQuit, g_msgTaskbar, g_msgShell;
 
@@ -307,6 +307,17 @@ void App::unlock() {
     touched();
 }
 
+std::string App::backgroundProblem() const {
+    const BackgroundConfig& b = background();
+    if (b.exe.empty()) return t(Str::backNone);
+    if (!b.field && !b.firstAction()) return t(Str::backNoSteps);
+    GameWindow g = findGame(b.exe, b.title, chosenGame());
+    if (g.several) return fill(t(Str::backSeveral), b.exe);
+    if (!g.window) return fill(t(Str::backMissing), b.exe);
+    if (blocksInput(g.window)) return fill(t(Str::backAdmin), b.exe);
+    return {};
+}
+
 void App::refused(Tool tool) {
     refused_ = static_cast<int>(tool);
     refresh();
@@ -314,7 +325,8 @@ void App::refused(Tool tool) {
     ULONGLONG now = GetTickCount64();
     if (refusedAt_ && now - refusedAt_ < 60000) return;
     refusedAt_ = now;
-    std::string s = profile().lock.exe.empty() ? t(Str::refusedNone) : fill(t(Str::refused), lockedGame());
+    std::string s = tool == Tool::Background ? backgroundProblem() : profile().lock.exe.empty() ? t(Str::refusedNone) : fill(t(Str::refused), lockedGame());
+    if (s.empty()) return;
     if (GetForegroundWindow() == window_) say(s);
     else balloon(s);
 }
@@ -325,6 +337,20 @@ void App::toolsChanged() {
         ToolStatus st = engine_->status(static_cast<Tool>(i));
         int is = st.state == RunState::Off ? 0 : 1 + st.macroId;
         if (is != toolWas_[i]) (is ? on : off) = true;
+        if (i == static_cast<int>(Tool::Background) && toolWas_[i] == 1 + kTryRun && !is && st.hint == Hint::TryDone) {
+            tryAsk_ = true;
+            if (!s_.sounds) testSound(false);  // the user is in another game and waits for it
+        }
+        if (i == static_cast<int>(Tool::Background) && toolWas_[i] && !is && st.hint >= Hint::FieldDone && !s_.sounds) testSound(false);
+        if (i == static_cast<int>(Tool::Background)) {
+            // The field cannot go on by itself, and the user is in another game.
+            const bool trouble = is && st.hint > Hint::FieldDone;
+            if (trouble && !fieldTrouble_) {
+                testSound(false);
+                if (GetForegroundWindow() != window_) balloon(statusText(Tool::Background, st));
+            }
+            fieldTrouble_ = trouble;
+        }
         toolWas_[i] = is;
         working |= st.state == RunState::Running;
     }
@@ -352,7 +378,7 @@ void App::checkFront() {
     if (!blocksInput(front)) return;
     std::string exe = exeOfWindow(front);
     // Shortcuts do not reach MiniFix there either, so also look for a game when no tool is on.
-    if (engine_->activeCount() == 0 && !coversScreen(front) && !sameExe(exe, profile().lock.exe)) return;
+    if (engine_->activeInFront() == 0 && !coversScreen(front) && !sameExe(exe, profile().lock.exe)) return;
     adminGame_ = exe;
     adminSeen_ = false;
     if (adminTold_ != exe) {
@@ -617,6 +643,7 @@ LRESULT App::onMessage(UINT m, WPARAM wp, LPARAM lp) {
                 case kTimerToast: KillTimer(window_, kTimerToast); toast_.clear(); refresh(); break;
                 case kTimerStatus: updateTimer(); refresh(); break;
                 case kTimerFront: checkFront(); break;
+                case kTimerSpot: spotTick(); break;
             }
             return 0;
         case WM_DEVICECHANGE:
@@ -645,7 +672,7 @@ LRESULT App::onMessage(UINT m, WPARAM wp, LPARAM lp) {
             if (LOWORD(lp) == WM_CONTEXTMENU) trayMenu();
             if (LOWORD(lp) == NIN_SELECT || LOWORD(lp) == NIN_KEYSELECT) showWindow();
             if (LOWORD(lp) == NIN_BALLOONUSERCLICK) {
-                if (refused_ >= 0) go(refused_ == 0 ? Page::Mouse : refused_ == 1 ? Page::Keyboard : Page::AntiAfk);
+                if (refused_ >= 0) go(static_cast<Page>(refused_));  // the tools come first, in the same order
                 showWindow();
             }
             return 0;
@@ -659,6 +686,7 @@ LRESULT App::onMessage(UINT m, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_DESTROY: {
+            endSpot();
             engine_->stopAll();
             saveSettings();
             NOTIFYICONDATAW n{};
@@ -739,7 +767,7 @@ void App::go(Page p) {
     listen_ = Listen::None;
     bell_ = false;
     page_ = p;
-    if (p == Page::Mouse || p == Page::Keyboard || p == Page::AntiAfk) lastTool_ = p;
+    if (p == Page::Mouse || p == Page::Keyboard || p == Page::AntiAfk || p == Page::Background) lastTool_ = p;
     if (p == Page::Devices) devices_ = listDevices();
     if (p == Page::Settings) startsWithWindows_ = startsWithWindows();
     ui_.scrollTo(makeId("main"), 0);
@@ -751,10 +779,126 @@ void App::startOrStop(Tool tool) {
     int id = tool == Tool::Keyboard ? macro().id : 0;
     if (engine_->status(tool).state != RunState::Off) {
         engine_->stop(tool);
+    } else if (tool == Tool::Background) {
+        std::string problem = backgroundProblem();
+        if (!problem.empty() || !engine_->start(tool)) say(problem);
+        else tryAsk_ = false;
     } else if (!engine_->start(tool, id)) {
         bool noWindow = profile().lock.on && profile().lock.exe.empty();
         say(t(noWindow ? Str::lockNone : tool == Tool::Keyboard ? Str::noActs : Str::noSteps));
     }
+}
+
+// ---- Background macro ---------------------------------------------------------------
+
+void App::chooseWindow(const OpenWindow& o) {
+    if (!pickGame_) {
+        profile().lock.exe = o.exe;
+        profile().lock.title = o.title;
+    } else {
+        BackgroundConfig& b = profile().background;
+        if (!sameExe(b.exe, o.exe)) b.tried = BackgroundConfig::Untried;
+        b.exe = o.exe;
+        b.title = o.title;
+        b.window = reinterpret_cast<UINT_PTR>(o.window);
+        tryAsk_ = false;
+        refused_ = -1;
+    }
+    dialog_ = Dialog::None;
+    touched();
+}
+
+void App::startTrial() {
+    applySettings();
+    tryAsk_ = false;
+    std::string problem = backgroundProblem();
+    if (!problem.empty() || !engine_->start(Tool::Background, kTryRun)) say(problem);
+}
+
+// A line of text above the game, because MiniFix is behind it meanwhile. The
+// mouse goes through it.
+static LRESULT CALLBACK spotHintProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
+    if (m == WM_SETTEXT) InvalidateRect(w, nullptr, TRUE);
+    if (m != WM_PAINT) return DefWindowProcW(w, m, wp, lp);
+    PAINTSTRUCT ps;
+    HDC dc = BeginPaint(w, &ps);
+    RECT r;
+    GetClientRect(w, &r);
+    wchar_t s[200];
+    int n = GetWindowTextW(w, s, ARRAYSIZE(s));
+    HFONT font = CreateFontW(-MulDiv(20, static_cast<int>(GetDpiForWindow(w)), 96), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    HGDIOBJ old = SelectObject(dc, font);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(255, 255, 255));
+    DrawTextW(dc, s, n, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(dc, old);
+    DeleteObject(font);
+    EndPaint(w, &ps);
+    return 0;
+}
+
+void App::pickSpot() {
+    if (spotLeft_) return endSpot();
+    HWND g = game();
+    if (!g) {
+        const BackgroundConfig& b = background();
+        bool several = findGame(b.exe, b.title, chosenGame()).several;
+        say(b.exe.empty() ? t(Str::backNone) : fill(t(several ? Str::backSeveral : Str::backMissing), b.exe));
+        return;
+    }
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = spotHintProc;
+    wc.hInstance = instance_;
+    wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    wc.lpszClassName = L"MiniFixSpotHint";
+    RegisterClassW(&wc);  // fails harmlessly the second time
+    MONITORINFO mi{};
+    mi.cbSize = sizeof mi;
+    GetMonitorInfoW(MonitorFromWindow(g, MONITOR_DEFAULTTONEAREST), &mi);
+    int dpi = static_cast<int>(GetDpiForWindow(g)), mw = mi.rcMonitor.right - mi.rcMonitor.left;
+    int hw = std::min(MulDiv(760, dpi, 96), mw), hh = MulDiv(56, dpi, 96);
+    spotHint_ = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, wc.lpszClassName, L"", WS_POPUP,
+                                mi.rcMonitor.left + (mw - hw) / 2, mi.rcMonitor.top + hh / 2, hw, hh, nullptr, nullptr, instance_, nullptr);
+    SetLayeredWindowAttributes(spotHint_, 0, 225, LWA_ALPHA);
+    if (IsIconic(g)) ShowWindowAsync(g, SW_RESTORE);
+    SetForegroundWindow(g);
+    spotLeft_ = 6;
+    spotTick();
+    ShowWindow(spotHint_, SW_SHOWNOACTIVATE);
+    SetTimer(window_, kTimerSpot, 1000, nullptr);
+}
+
+void App::endSpot() {
+    if (!spotLeft_) return;
+    KillTimer(window_, kTimerSpot);
+    spotLeft_ = 0;
+    DestroyWindow(spotHint_);
+    spotHint_ = nullptr;
+    refresh();
+}
+
+void App::spotTick() {
+    if (--spotLeft_ > 0) {
+        SetWindowTextW(spotHint_, wide(fill(t(Str::spotHint), std::to_string(spotLeft_))).c_str());
+        refresh();
+        return;
+    }
+    spotLeft_ = 1;
+    endSpot();
+    HWND g = game();
+    POINT p;
+    RECT r{};
+    bool ok = g && GetCursorPos(&p) && GetAncestor(WindowFromPoint(p), GA_ROOT) == g && ScreenToClient(g, &p) && GetClientRect(g, &r) && PtInRect(&r, p);
+    if (ok) {
+        newBackStep_.x = (p.x + 0.5) / r.right;
+        newBackStep_.y = (p.y + 0.5) / r.bottom;
+        testSound(true);
+    }
+    // Windows may refuse to give the front back, so at least show the window.
+    SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetWindowPos(window_, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetForegroundWindow(window_);
+    say(t(ok ? Str::spotOk : Str::spotBad));
 }
 
 void App::panic() {
@@ -775,6 +919,7 @@ std::string App::ownerOf(Key key) const {
     if (s_.panicKey == key && listen_ != Listen::Panic) return t(Str::panic);
     if (p.mouse.hotkey == key && !(own && page_ == Page::Mouse)) return t(Str::mouse);
     if (p.afk.hotkey == key && !(own && page_ == Page::AntiAfk)) return t(Str::afk);
+    if (p.background.hotkey == key && !(own && page_ == Page::Background)) return t(Str::back);
     for (const Macro& m : p.keyboard.macros)
         if (m.hotkey == key && !(own && page_ == Page::Keyboard && m.id == p.keyboard.current().id)) return m.name;
     return {};
@@ -793,6 +938,7 @@ void App::capture(Key key) {
         if (target == Listen::Panic) s_.panicKey = key;
         else if (page_ == Page::Mouse) profile().mouse.hotkey = key;
         else if (page_ == Page::AntiAfk) profile().afk.hotkey = key;
+        else if (page_ == Page::Background) profile().background.hotkey = key;
         else macro().hotkey = key;
         applySettings();
         touched();
@@ -800,7 +946,7 @@ void App::capture(Key key) {
     listen_ = Listen::None;
     if (target == Listen::Insert) insert_.key = key;
     if (target == Listen::Edit) edit_.key = key;
-    if (target == Listen::Step) newStep_.key = key;
+    if (target == Listen::Step) (page_ == Page::Background ? newBackStep_ : newStep_).key = key;
     event({});
 }
 
@@ -908,6 +1054,7 @@ void App::finishDelete() {
 void App::useProfile(int i) {
     engine_->stopAll();
     s_.active = i;
+    tryAsk_ = false;
     selectAction(0);
     applySettings();
     touched();
