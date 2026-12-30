@@ -10,11 +10,10 @@
 namespace mf {
 
 constexpr int kSeedsPerSlot = 64;
-// Harvesting gives back more seeds than planting needs, so these are refilled
-// before their turn comes again.
-constexpr int kMostSeedSlots = 4;
-int fieldSlots(int columns, int rows);
-double fieldSeconds(int columns, int rows);  // about
+// The slots that are used, one after another and then from the first one again: what
+// is harvested fills them. `most` is how many the user has set aside for seeds.
+int fieldSlots(int columns, int rows, int most);
+double fieldSeconds(int columns, int rows, FieldWork work = FieldWork::Both);  // about
 
 struct FieldPlace {
     double x = 0, z = 0;
@@ -30,10 +29,14 @@ struct FieldProgress {
     FieldWork work = FieldWork::Both;
     double x = 0, z = 0;        // the middle of the first block
     int face = 0;               // quarter turns
-    int next = 0;               // the first block that is not done
+    int next = 0;               // the first block of the way that is not done
+    int total = 0;              // blocks of the way; picking up needs fewer than the field has
+    bool sameField = false;     // picking up begins where the field before began, wherever the player stands
     // How the player walks, measured once: blocks per tick, and the moment within a tick
     // at which keys arrive in time.
     double forward = 0, other = 0, moment = 0;
+
+    int shown() const { return total ? static_cast<int>(static_cast<long long>(next) * columns * rows / total) : 0; }
 };
 
 // What the field needs from the game. Everything returns false when interrupted.
@@ -54,7 +57,8 @@ public:
 enum class FieldEnd { Done, Interrupted, NoPlace, Look, Outside, Stuck };
 
 // Starts a new field where the player stands, or goes on with the old one when the
-// player is inside it and not on its first block.
-FieldEnd workField(FieldGame& game, int columns, int rows, FieldProgress& progress, FieldWork work = FieldWork::Both);
+// player is inside it and not on its first block. Picking up may follow at once on
+// another kind of work, from the place where that ended.
+FieldEnd workField(FieldGame& game, int columns, int rows, FieldProgress& progress, FieldWork work = FieldWork::Both, int seedSlots = 4);
 
 }  // namespace mf

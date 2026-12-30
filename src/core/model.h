@@ -120,6 +120,7 @@ enum class FieldWork { Both, Harvest, Collect };  // Both: harvest and replant
 struct BackgroundConfig : AfkConfig {
     enum Tried { Untried, Worked, Disturbed, Failed };
     static constexpr int kMaxField = 32;  // blocks
+    static constexpr int kMaxSeedSlots = 9;
 
     BackgroundConfig() {
         gap = 0;  // every step has a wait of its own
@@ -129,6 +130,7 @@ struct BackgroundConfig : AfkConfig {
 
     bool field = true;  // work on a field instead of repeating the steps
     FieldWork work = FieldWork::Both;
+    int seedSlots = 4;  // slots with seeds, from the first one on
     int columns = 9, rows = 9;
 
     bool waitInFront = false;  // wait while the user is in this game

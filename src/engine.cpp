@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "engine.h"
 
+#include <algorithm>
+
 #include "platform/keys.h"
 #include "platform/windows_list.h"
 
@@ -158,7 +160,7 @@ int Engine::fieldLeftAt() const {
     Guard g(mutex_);
     const BackgroundConfig& b = profile_.background;
     if (slots_[static_cast<int>(Tool::Background)].running() || field_.columns != b.columns || field_.rows != b.rows || field_.work != b.work) return 0;
-    return field_.next < b.columns * b.rows ? field_.next : 0;
+    return field_.next > 0 && field_.next < field_.total ? std::max(1, field_.shown()) : 0;
 }
 
 int Engine::activeCount() const {

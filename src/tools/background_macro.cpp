@@ -145,13 +145,13 @@ private:
 // Works on a field once. After an interruption it goes on where it was.
 class FieldRun final : public BackgroundMacro, private FieldGame {
 public:
-    FieldRun(const BackgroundConfig& c, HWND game, FieldProgress& p) : BackgroundMacro(c, game), columns_(c.columns), rows_(c.rows), work_(c.work), progress_(p) {}
+    FieldRun(const BackgroundConfig& c, HWND game, FieldProgress& p) : BackgroundMacro(c, game), columns_(c.columns), rows_(c.rows), work_(c.work), seedSlots_(c.seedSlots), progress_(p) {}
     ~FieldRun() override { stop(); }
 
 private:
     bool step() override {
         if (!settled()) return true;
-        const FieldEnd end = workField(*this, columns_, rows_, progress_, work_);
+        const FieldEnd end = workField(*this, columns_, rows_, progress_, work_, seedSlots_);
         Hint why = Hint::None;
         switch (end) {
             case FieldEnd::Interrupted: return true;
@@ -251,6 +251,7 @@ private:
 
     const int columns_, rows_;
     const FieldWork work_;
+    const int seedSlots_;
     FieldProgress& progress_;
     ClipboardLoan clipboard_;
     std::atomic<Hint> waitingFor_{Hint::None};

@@ -1053,6 +1053,14 @@ float App::fieldPanel(float x, float y, float w) {
         cy += sh + 10;
         const Str about[] = {Str::fieldBothD, Str::fieldBreakD, Str::fieldCollectD};
         cy += ui_.label(t(about[static_cast<int>(b.work)]), p.cx, cy, p.cw, ui_.theme.ink);
+        if (b.work == FieldWork::Both) {
+            cy += 12;
+            const float lw = ui_.widthOf(t(Str::seedSlots));
+            if (ui_.drawing) gfx_.text(t(Str::seedSlots), {p.cx, cy, lw + 2, 44}, ui_.theme.ink, {15});
+            number(makeId("field.slots"), {p.cx + lw + 10, cy, 64, 44}, b.seedSlots, 1, BackgroundConfig::kMaxSeedSlots);
+            cy += 44 + 8;
+            cy += ui_.label(fill(t(Str::seedSlotsD), std::to_string(b.seedSlots * kSeedsPerSlot)), p.cx, cy, p.cw, ui_.theme.muted, kSmall);
+        }
         y = ui_.endPanel(p, cy) + kGap;
     }
     float half = (w - kGap) / 2, right = x + half + kGap;
@@ -1100,14 +1108,14 @@ float App::fieldPanel(float x, float y, float w) {
         fx += hw + 10;
         number(makeId("field.rows"), {fx, cy, fw, 44}, b.rows, 1, most);
         cy += 44 + 10;
-        std::string info = std::to_string(b.columns * b.rows) + " " + t(Str::blockN) + ", " + t(Str::roughly) + " " + formatClock(fieldSeconds(b.columns, b.rows));
+        std::string info = std::to_string(b.columns * b.rows) + " " + t(Str::blockN) + ", " + t(Str::roughly) + " " + formatClock(fieldSeconds(b.columns, b.rows, b.work));
         cy += ui_.label(info, p.cx, cy, p.cw, ui_.theme.muted, kSmall);
         bottom = ui_.endPanel(p, cy);
     }
     auto p = ui_.beginPanel(makeId("field.how"), right, y, half, minH);
     float cy = p.cy + heading(t(Str::fieldHow), p.cx, p.cy, p.cw) + 12;
     std::vector<std::string> how = {t(Str::field1), t(Str::field2), t(Str::field3), t(Str::field4)};
-    if (b.work == FieldWork::Both) how.push_back(fill(t(Str::field5), std::to_string(fieldSlots(b.columns, b.rows))));
+    if (b.work == FieldWork::Both) how.push_back(fill(t(Str::field5), std::to_string(fieldSlots(b.columns, b.rows, b.seedSlots))));
     how.push_back(t(Str::field6));
     int n = 0;
     for (const std::string& s : how) {

@@ -28,6 +28,8 @@ constexpr int kNextLook = 14;        // and the next ones after so many
 constexpr double kStray = 0.7;       // blocks beside the planned way: the player is not walking as expected
 constexpr double kLeaveMs = 100;     // a game that loses the focus lets go of its keys within this time
 constexpr double kWatchMs = 25;      // how often to look whether the user has left the game
+constexpr double kReach = 1.4;       // blocks; things on the ground come to a player who is this near on each side
+constexpr double kSpill = 0.8;       // blocks; so far beside the field broken crops still lie
 constexpr double kRadians = 3.14159265358979323846 / 180;
 
 struct Spot {
@@ -45,30 +47,37 @@ struct Event {
     int done;  // blocks finished with this event, or 0
 };
 
+// The ways of a player who only picks up: a few lines, so far apart that nothing between them is left.
+int lanes(int columns, int rows, FieldWork work) {
+    if (work != FieldWork::Collect || rows == 1) return columns;
+    return std::min(columns, static_cast<int>(std::ceil((columns + 2 * kSpill) / (2 * kReach) - 1e-9)));
+}
+
 double turnFrom(double yaw, int face) { return std::remainder(yaw - face * 90, 360); }
 
 class Worker {
 public:
-    Worker(FieldGame& game, int columns, int rows, FieldProgress& p, FieldWork work) : game_(game), columns_(columns), rows_(rows), work_(work), p_(p) {}
+    Worker(FieldGame& game, int columns, int rows, FieldProgress& p, FieldWork work, int seedSlots)
+        : game_(game), columns_(columns), rows_(rows), work_(work), seedSlots_(seedSlots), lanes_(lanes(columns, rows, work)), total_(lanes_ * rows), p_(p) {}
 
     FieldEnd run() {
         FieldPlace at;
         if (!look(at)) return end_;
-        if (!goesOn(at)) begin(at);
+        if (!goesOn(at) && !follows(at)) begin(at);
         if (!check(at)) return end_;
         // Measured before: a field that goes on does not need it again.
-        if (p_.next > 0 && p_.other > 0) speed_ = {p_.forward, p_.other}, moment_ = p_.moment;
+        if (p_.other > 0) speed_ = {p_.forward, p_.other}, moment_ = p_.moment;
         else if (!measureSpeed()) return end_;
         if (!takeSeeds()) return end_;
 
         int failed = 0, failedAt = -1;
-        while (p_.next < columns_ * rows_) {
+        while (p_.next < total_) {
             const int first = p_.next;
             if (!goTo(target(first))) return end_;
             Leg leg = workLeg(first);
             // Nothing is wrong, the user only went to another window: walk on from right there.
             while (leg == Leg::KeysLost) {
-                if (p_.next >= columns_ * rows_) return FieldEnd::Done;
+                if (p_.next >= total_) return FieldEnd::Done;
                 // Clicks in a menu would press its buttons: first see whether the player still walks.
                 if (lost_ == FieldGame::Lost::Menu && !measureSpeed(true)) return end_;
                 if (!takeSeeds() || (!onTheWay(p_.next) && !goTo(target(p_.next)))) return end_;
@@ -94,11 +103,23 @@ private:
     enum class Leg { Whole, KeysLost, Strayed, Ended };
 
     bool goesOn(const FieldPlace& at) const {
-        if (p_.columns != columns_ || p_.rows != rows_ || p_.work != work_ || p_.next <= 0 || p_.next >= columns_ * rows_) return false;
+        if (p_.columns != columns_ || p_.rows != rows_ || p_.work != work_ || p_.next <= 0 || p_.next >= total_) return false;
         if (std::fabs(turnFrom(at.yaw, p_.face)) > 45) return false;
         Spot s = spot(at);
         if (std::fabs(s.across) < 0.5 && std::fabs(s.along) < 0.5) return false;  // on the first block: from the start
         return inside(s);
+    }
+
+    // What was broken disappears after five minutes, so there is no time to go back first.
+    bool follows(const FieldPlace& at) {
+        if (work_ != FieldWork::Collect || p_.columns != columns_ || p_.rows != rows_) return false;
+        if (p_.work == FieldWork::Collect ? !p_.sameField || p_.next > 0 : p_.next == 0) return false;
+        if (std::fabs(turnFrom(at.yaw, p_.face)) > 45 || !inside(spot(at))) return false;
+        p_.work = work_;
+        p_.next = 0;
+        p_.total = total_;
+        p_.sameField = true;
+        return true;
     }
 
     void begin(const FieldPlace& at) {
@@ -106,6 +127,7 @@ private:
         p_.columns = columns_;
         p_.rows = rows_;
         p_.work = work_;
+        p_.total = total_;
         p_.x = std::floor(at.x) + 0.5;
         p_.z = std::floor(at.z) + 0.5;
         p_.face = static_cast<int>(std::lround(at.yaw / 90));
@@ -119,10 +141,17 @@ private:
         return {-dx * std::cos(a) - dz * std::sin(a), -dx * std::sin(a) + dz * std::cos(a)};
     }
 
+    double lane(int c) const {
+        if (lanes_ == columns_) return c;
+        if (lanes_ == 1) return (columns_ - 1) / 2.0;
+        const double first = kReach - kSpill - 0.5;
+        return first + c * (columns_ - 1 - 2 * first) / (lanes_ - 1);
+    }
+
     // Up the first column, down the second and so on. A field of one row is one long way.
     Spot target(int block) const {
         int c = block / rows_, r = block % rows_;
-        return {static_cast<double>(c), static_cast<double>(c % 2 ? rows_ - 1 - r : r)};
+        return {lane(c), static_cast<double>(c % 2 ? rows_ - 1 - r : r)};
     }
 
     bool stop(FieldEnd why) {
@@ -171,7 +200,7 @@ private:
     // The slot for the next block.
     bool takeSeeds() {
         if (work_ != FieldWork::Both) return true;
-        const int slot = p_.next / kSeedsPerSlot % fieldSlots(columns_, rows_);
+        const int slot = p_.next / kSeedsPerSlot % fieldSlots(columns_, rows_, seedSlots_);
         if (slot == slot_) return true;
         slot_ = slot;
         return tap(keyboardKey(static_cast<uint16_t>(kSlot1 + slot)));
@@ -209,14 +238,14 @@ private:
             --at;
         }
         goBack(at);
-        game_.progress(p_.next);
+        game_.progress(p_.shown());
         return Leg::KeysLost;
     }
 
     // The end of a leg that did not go as planned: stand still and see where that is.
     Leg breakOff(int next, Leg why) {
         goBack(next);
-        game_.progress(p_.next);
+        game_.progress(p_.shown());
         for (uint16_t code : {kForward, kBack, kLeft, kRight})
             if (!send(keyboardKey(code), false)) return Leg::Ended;
         return wait(kLeaveMs) && settle(4) && update() ? why : Leg::Ended;
@@ -286,9 +315,8 @@ private:
 
     // Works on whole columns from `first` on without stopping, then looks where the player is.
     Leg workLeg(int first) {
-        const int total = columns_ * rows_;
-        int last = rows_ == 1 ? total - 1 : (first / rows_ + 1) * rows_ - 1;
-        while (last + 1 < total && last - first + 1 < kLegBlocks) last += rows_;
+        int last = rows_ == 1 ? total_ - 1 : (first / rows_ + 1) * rows_ - 1;
+        while (last + 1 < total_ && last - first + 1 < kLegBlocks) last += rows_;
 
         legFirst_ = first;
         const Spot before = here_;
@@ -308,11 +336,11 @@ private:
             if (!waitOnTheWay(start + e.tick * kTickMs)) return Leg::Ended;
             if (lost_ != FieldGame::Lost::No) return keysLost(sure);
             if (e.key && !send(e.key, e.down)) return Leg::Ended;
-            if (e.key.type == Key::Keyboard && e.down && e.key.code >= kSlot1 && e.key.code < kSlot1 + kMostSeedSlots) slot_ = e.key.code - kSlot1;
+            if (e.key.type == Key::Keyboard && e.down && e.key.code >= kSlot1 && e.key.code < kSlot1 + BackgroundConfig::kMaxSeedSlots) slot_ = e.key.code - kSlot1;
             if (e.key == keyboardKey(kForward) && e.down) lastForward_ = game_.now();
             if (!e.done) continue;
             p_.next = e.done;
-            game_.progress(e.done);
+            game_.progress(p_.shown());
             // Look on the way, too, when there is time before the next key.
             if (e.done < nextLook || last + 1 - e.done < kFirstLook || i + 1 >= events.size() || events[i + 1].tick < e.tick + 2) continue;
             nextLook = e.done + kNextLook;
@@ -329,7 +357,7 @@ private:
         // Some key did not count as planned: begin at another moment from now on.
         if (std::fabs(here_.across - expected.across) > 0.12 || std::fabs(here_.along - expected.along) > 0.12) moment_ += kTickMs / 3;
         // A long way in one direction shows an unusual speed better than the short one before.
-        if (last < first + std::max(rows_, columns_)) {
+        if (last < first + std::max(rows_, rows_ == 1 ? columns_ : 0)) {
             const bool along = rows_ > 1, ahead = along && expected.along > before.along;
             const double planned = along ? expected.along - before.along : expected.across - before.across;
             const double real = along ? here_.along - before.along : here_.across - before.across;
@@ -418,7 +446,7 @@ private:
                 move(to, true);
             }
         }
-        const int slots = fieldSlots(columns_, rows_);
+        const int slots = fieldSlots(columns_, rows_, seedSlots_);
         for (int i = 0; i < 5; ++i) tick(0, 0);
         expected = way.back();
 
@@ -469,6 +497,8 @@ private:
     FieldGame& game_;
     const int columns_, rows_;
     const FieldWork work_;
+    const int seedSlots_;
+    const int lanes_, total_;
     FieldProgress& p_;
     Spot here_;
     Speed speed_;
@@ -484,12 +514,12 @@ private:
 
 }  // namespace
 
-int fieldSlots(int columns, int rows) { return std::min((columns * rows + kSeedsPerSlot - 1) / kSeedsPerSlot, kMostSeedSlots); }
+int fieldSlots(int columns, int rows, int most) { return std::min((columns * rows + kSeedsPerSlot - 1) / kSeedsPerSlot, most); }
 
-double fieldSeconds(int columns, int rows) {
-    const int blocks = columns * rows;
-    const double legs = rows == 1 ? 1 : std::ceil(columns / std::ceil(std::min<double>(rows, kLegBlocks) >= kLegBlocks ? 1.0 : static_cast<double>(kLegBlocks) / rows));
-    return 2.5 + (blocks - 1) / kWalk * kTickMs / 1000 + legs * 0.35;
+double fieldSeconds(int columns, int rows, FieldWork work) {
+    const int n = lanes(columns, rows, work);
+    const double legs = rows == 1 ? 1 : std::ceil(n / std::ceil(std::min<double>(rows, kLegBlocks) >= kLegBlocks ? 1.0 : static_cast<double>(kLegBlocks) / rows));
+    return 2.5 + (n * (rows - 1) + columns - 1) / kWalk * kTickMs / 1000 + legs * 0.35;
 }
 
 bool parsePlace(const std::string& text, FieldPlace& p) {
@@ -503,6 +533,6 @@ bool parsePlace(const std::string& text, FieldPlace& p) {
     return true;
 }
 
-FieldEnd workField(FieldGame& game, int columns, int rows, FieldProgress& progress, FieldWork work) { return Worker(game, columns, rows, progress, work).run(); }
+FieldEnd workField(FieldGame& game, int columns, int rows, FieldProgress& progress, FieldWork work, int seedSlots) { return Worker(game, columns, rows, progress, work, seedSlots).run(); }
 
 }  // namespace mf

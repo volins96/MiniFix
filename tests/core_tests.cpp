@@ -50,6 +50,7 @@ static void settings() {
     p.background.tried = BackgroundConfig::Worked;
     p.background.field = true;
     p.background.work = FieldWork::Collect;
+    p.background.seedSlots = 7;
     p.background.columns = 5;
     p.background.rows = 12;
     p.background.waitInFront = true;
@@ -140,6 +141,8 @@ public:
     double frame = 5, phase = 0;    // ms
     double x = 0.5, z = 0.5, yaw = 180, pitch = 90, speed = 1;
     double shoveAt = 1e18, breakAt = 1e18, leaveAt = 1e18, freezeAt = 1e18, hitchAt = 1e18, hitch = 0;
+    int seedSlots = 4, used = 0;
+    std::vector<std::pair<double, double>> things;  // on the ground
     int clicks = 0, others = 0;  // left clicks, and every other button and slot
     bool tells = true, menu = false, copies = true, walls = false, sprinted = false;
     int columns, rows, slot = 5, shown = 0, looks = 0, lateClicks = 0, leftAt = -1;
@@ -216,7 +219,8 @@ private:
             if (digging || at < 0 || crop[static_cast<size_t>(at)]) continue;
             crop[static_cast<size_t>(at)] = 1;
             ++sown[static_cast<size_t>(at)];
-            CHECK(slot >= 0 && slot < fieldSlots(columns, rows));
+            CHECK(slot >= 0 && slot < fieldSlots(columns, rows, seedSlots));
+            used |= 1 << slot;
         }
         if (w_ && !wasW_) { if (ticks_ - forwardAt_ < 7) sprinted = true; forwardAt_ = ticks_; }
         wasW_ = w_;
@@ -228,6 +232,7 @@ private:
         vz_ += a * (f * std::cos(t) - r * std::sin(t));
         x += vx_;
         z += vz_;
+        std::erase_if(things, [&](const auto& t) { return std::fabs(t.first - x) < 1.425 && std::fabs(t.second - z) < 1.425; });
         if (walls) {
             x = std::clamp(x, 0.3, columns - 0.3);
             z = std::clamp(z, 1.3 - rows, 0.7);
@@ -291,12 +296,43 @@ static void fields() {
             for (size_t i = 0; i < g.crop.size(); ++i) left += g.crop[i], sown += g.sown[i];
             CHECK(left <= 1 && !sown && !g.others && g.clicks >= n * n);
 
+            // Right after that, from where the player stands: nothing on the ground is left.
+            for (int col = 0; col < n; ++col)
+                for (int row = 0; row < n; ++row)
+                    for (double a : {-0.4, 0.0, 0.4})
+                        for (double b : {-0.4, 0.0, 0.4}) g.things.push_back({col + 0.5 + a, 0.5 - row + b});
+            g.things.push_back({-0.7, 0.5});
+            g.things.push_back({n + 0.7, 0.5 - n / 2});
+            const int before = g.clicks;
+            const double since = g.now();
+            CHECK(workField(g, n, n, p, FieldWork::Collect) == FieldEnd::Done && g.shown == n * n && g.clicks == before && !g.others);
+            CHECK(g.things.empty() && p.x == 0.5 && p.z == 0.5);
+            if (phase == 0) std::printf("  picking up %d x %d: %.0f s with the way back, about %.0f s\n", n, n, (g.now() - since) / 1000, fieldSeconds(n, n, FieldWork::Collect));
+            CHECK(g.now() - since < fieldSeconds(n, n, FieldWork::Collect) * 1150 + 9000);
+
+            // On its own, stopped once.
             TestField h(n, n);
             h.phase = phase;
+            h.breakAt = 4000;
+            for (int k = 0; k < n * 4; ++k) h.things.push_back({k * 0.25 + 0.1, 0.5 - k * 0.25});
             FieldProgress q;
-            CHECK(workField(h, n, n, q, FieldWork::Collect) == FieldEnd::Done && h.shown == n * n && !h.clicks && !h.others);
-            CHECK(std::fabs(h.x - (n - 0.5)) < 0.5 && std::fabs(h.z - (n % 2 ? 1.5 - n : 0.5)) < 0.5);
+            CHECK(workField(h, n, n, q, FieldWork::Collect) == FieldEnd::Interrupted);
+            h.waitUntil(h.now() + 1000);
+            CHECK(workField(h, n, n, q, FieldWork::Collect) == FieldEnd::Done && h.shown == n * n && !h.clicks && !h.others && h.things.empty());
         }
+    for (int c : {1, 2, 3, 4, 6})
+        for (int rows : {1, 2, 7}) {
+            TestField g(c, rows);
+            for (int k = 0; k < c * rows; ++k) g.things.push_back({k % c + 0.9, 0.1 - k / c});
+            FieldProgress p;
+            CHECK(workField(g, c, rows, p, FieldWork::Collect) == FieldEnd::Done && g.things.empty() && g.shown == c * rows);
+        }
+    for (int slots : {1, 3, 9}) {
+        TestField g(32, 32);
+        g.seedSlots = slots;
+        FieldProgress p;
+        CHECK(workField(g, 32, 32, p, FieldWork::Both, slots) == FieldEnd::Done && !g.wrong() && g.used == (1 << slots) - 1);
+    }
     {
         // Stopped, then another kind of work: that is a new field.
         TestField g(9, 9);
@@ -412,7 +448,7 @@ static void fields() {
     }
     FieldPlace place;
     CHECK(!parsePlace("", place) && !parsePlace("/execute in x run tp @s 1 2", place) && !parsePlace("tp @s 1 2 3 4 5", place));
-    CHECK(fieldSlots(8, 8) == 1 && fieldSlots(9, 9) == 2 && fieldSlots(16, 16) == 4 && fieldSlots(32, 32) == 4);
+    CHECK(fieldSlots(8, 8, 4) == 1 && fieldSlots(9, 9, 4) == 2 && fieldSlots(9, 9, 1) == 1 && fieldSlots(32, 32, 4) == 4 && fieldSlots(32, 32, 9) == 9);
 }
 
 static void texts() {

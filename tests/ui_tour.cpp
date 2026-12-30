@@ -265,7 +265,7 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     Settings s = before;
     s.lang = Lang::Turkish;
     s.lightTheme = false;
-    CHECK(s.profile().background.field && s.profile().background.work == FieldWork::Both);  // the first thing a new user sees
+    CHECK(s.profile().background.field && s.profile().background.work == FieldWork::Both && s.profile().background.seedSlots == 4);  // the first thing a new user sees
     s.profile().background.field = false;
     CHECK(writeFile(settings, settingsToText(s)));
     HANDLE process = start(exe);
