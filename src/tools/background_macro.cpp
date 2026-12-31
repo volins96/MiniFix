@@ -34,6 +34,7 @@ protected:
     void release(Key key) { input_.release(key); }
     WindowInput::Way mouseWay() { return input_.mouseWay(); }
     void trustMouse() { input_.trustMouse(); }
+    bool readsMouse() const { return input_.readsMouse(); }
     bool showsMouse() const { return input_.showsMouse(); }
     bool knowsScreens() const { return input_.hidesMouse(); }
 
@@ -257,7 +258,7 @@ private:
     double now() override { return Runner::now(); }
     bool waitUntil(double ms) override {
         for (;;) {
-            if (!Runner::waitUntil(std::min(ms, now() + kWatchMs))) return false;
+            if (!Runner::waitUntil(std::min(ms, now() + kLookMs))) return false;
             lost_ = std::max(lost_, BackgroundMacro::lostKeys());
             watchMouse();
             if (now() >= ms) return true;
@@ -283,9 +284,12 @@ private:
         const WindowInput::Way way = mouseWay();
         const HWND w = GetForegroundWindow();
         const bool front = w ? w == game_ : front_;  // null: a switch is in progress
-        if ((way != way_ || front != front_) && lastClick_ >= steady_ - kDoubtMs) {
-            doubt_ = std::min(doubt_, steady_ - kDoubtMs);
-            lost_ = std::max(lost_, Lost::Left);
+        if (way != way_ || front != front_) {
+            if (lastClick_ >= steady_ - kDoubtMs) {
+                doubt_ = std::min(doubt_, steady_ - kDoubtMs);
+                lost_ = std::max(lost_, Lost::Left);
+            }
+            switchedAt_ = now();
         }
         way_ = way;
         front_ = front;
@@ -294,14 +298,22 @@ private:
 
     // False: the game would not see it, so the block has to wait.
     bool clickArrives() {
+        watchMouse();
         const double at = now();
+        if (readsMouse() && at < switchedAt_ + kDoubtMs) {
+            // The user has just come back, maybe after half an Alt+Tab. The mouse can still be
+            // hidden from before although the game does not have it again yet.
+            doubt_ = std::min(doubt_, at - 5);
+            lost_ = std::max(lost_, Lost::Left);
+            return false;
+        }
         if (mouseWay() == WindowInput::Way::Unsure) {
             // A menu is open, or the game is about to take the mouse. The second time the
             // field looks whether the player walks. If so, no menu is open.
             if (at - lastUnsure_ > kDoubtMs) ++unsure_;
             lastUnsure_ = at;
             if (unsure_ < 3) {
-                doubt_ = std::min(doubt_, at - 1);
+                doubt_ = std::min(doubt_, at - 5);
                 lost_ = std::max(lost_, unsure_ > 1 ? Lost::Menu : Lost::Left);
                 return false;
             }
@@ -337,6 +349,7 @@ private:
             for (int ms = 0; ms < 600 && !known; ms += 4) {
                 // Not wait(): the answer has to be taken off the clipboard in any case.
                 Sleep(4);
+                watchMouse();
                 if (!clipboard_.changed()) {
                     if (ms > 200 && !wait(0)) return false;
                     continue;
@@ -354,6 +367,7 @@ private:
     static constexpr double kNever = 1e18;
     static constexpr double kDoubtMs = 150;  // a game that is busy with the switch takes this long to read a click
     static constexpr int kMostEscapes = 4;
+    static constexpr double kLookMs = 10;  // a window can be in front for a moment only
     static constexpr double kFieldPauseMs = 500;
     static constexpr double kShownMs = 150;      // the mouse shows for so long: something is open
     static constexpr double kTakesMouseMs = 250;
@@ -368,6 +382,7 @@ private:
     WindowInput::Way way_ = WindowInput::Way::Message;
     double doubt_ = kNever, steady_ = 0, lastClick_ = -kNever, lastUnsure_ = -kNever;
     bool front_ = false;
+    double switchedAt_ = -kNever;
     int unsure_ = 0;
     bool screen_ = false, closeIt_ = false;  // a menu, the chat or the inventory is open; it was open when the user left
     bool openKey_[4] = {};

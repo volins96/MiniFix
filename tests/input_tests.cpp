@@ -736,14 +736,14 @@ int wmain(int argc, wchar_t** argv) {
             apply();
             // In front all the time, then to and fro, then with the menu, the chat or the
             // inventory open for a while. At last the user leaves the game with that open. Then again to and fro and
-            // with the chat, while the mouse looks visible.
-            for (int kind = 0; kind < 9; ++kind) {
+            // with the chat, while the mouse looks visible. And Alt+Tab that leads right back.
+            for (int kind = 0; kind < 10; ++kind) {
                 good = false;
                 for (int tries = 0; tries < 3 && !good; ++tries) {
                     play();
                     other.front();
                     fresh26.clear();
-                    s.arrow = kind >= 7;
+                    s.arrow = kind == 7 || kind == 8;
                     fresh26.front();
                     CHECK(waitFor([&] { return s.captured == 1; }, 1000));
                     s.x = 0.3;
@@ -752,7 +752,7 @@ int wmain(int argc, wchar_t** argv) {
                     s.playing = 1;
                     CHECK(engine.start(Tool::Background));
                     int switches = 0;
-                    if (kind >= 2 && kind != 7) {
+                    if (kind >= 2 && kind != 7 && kind != 9) {
                         const WORD opens = kind == 2 ? 1 : kind % 2 || kind == 8 ? 0x14 : 0x12;
                         CHECK(waitFor([&] { return engine.status(Tool::Background).count >= 5; }, 15000));
                         userTap(opens);
@@ -763,8 +763,9 @@ int wmain(int argc, wchar_t** argv) {
                         else other.front();
                     }
                     for (const DWORD until = GetTickCount() + 40000; !off(Tool::Background) && GetTickCount() < until;) {
-                        if ((kind != 1 && kind != 7) || waitFor([&] { return off(Tool::Background); }, 900)) { Sleep(20); continue; }
-                        if (++switches % 2) other.front();
+                        if ((kind != 1 && kind != 7 && kind != 9) || waitFor([&] { return off(Tool::Background); }, 900)) { Sleep(20); continue; }
+                        if (kind == 9) ++switches, other.front(), fresh26.front();
+                        else if (++switches % 2) other.front();
                         else fresh26.front();
                     }
                     CHECK(off(Tool::Background));

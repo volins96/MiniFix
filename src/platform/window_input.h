@@ -28,6 +28,7 @@ public:
     // the mouse, so it has a menu open or is just taking the mouse or letting go of it.
     enum class Way { Message, Real, Unsure };
     Way mouseWay();
+    bool readsMouse() const { return holdsMouse_; }  // itself, while it is in front
     // For the next click: the game surely holds the mouse although it does not look like it.
     void trustMouse() { trust_ = true; }
     // Minecraft in front lets go of the mouse only while a menu, the chat or the inventory is open.
