@@ -796,6 +796,10 @@ int wmain(int argc, wchar_t** argv) {
             CHECK(s.down[0] + s.down[1] == clicks && !off(Tool::Background));
             s.x = s.x - 60;
             CHECK(waitFor([&] { return off(Tool::Background); }, 30000) && engine.status(Tool::Background).hint == Hint::FieldDone);
+            // Another field was worked on before, but this start does not get as far as a field.
+            s.playing = 0;
+            CHECK(engine.start(Tool::Background));
+            CHECK(waitFor([&] { return off(Tool::Background); }, 4000) && engine.status(Tool::Background).hint == Hint::FieldNoPlace);
             b.title.clear();
             b.field = false;
         }

@@ -171,7 +171,7 @@ private:
         }
         // The user may be looking around in the game or have a menu open. Only they end
         // a field that has begun, so it waits until it can go on.
-        const bool begun = progress_.next > 0 && end != FieldEnd::Done;
+        const bool begun = progress_.begun && progress_.next > 0 && end != FieldEnd::Done;
         if (begun) {
             if (progress_.next != lastNext_) troubleSince_ = now(), escapes_ = 0;
             lastNext_ = progress_.next;
