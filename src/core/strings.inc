@@ -223,6 +223,7 @@ X(backSeveral, "Several windows of %s are open. Choose the right one.", "%s içi
 X(backAdmin, "%s runs as administrator, so Windows blocks MiniFix. Start MiniFix as administrator too.", "%s yönetici olarak çalıştığı için Windows MiniFix'i engelliyor. MiniFix'i de yönetici olarak başlat.", "%s se ejecuta como administrador y Windows bloquea MiniFix. Inicia MiniFix también como administrador.", "%s запущена от имени администратора, и Windows блокирует MiniFix. Запустите MiniFix так же.")
 X(backClosed, "Stopped: the game in the background was closed", "Durdu: arka plandaki oyun kapandı", "Detenido: se cerró el juego en segundo plano", "Остановлено: игра в фоне закрыта")
 X(backMin, "Waiting: the game in the background is minimized", "Bekliyor: arka plandaki oyun küçültülmüş", "En espera: el juego en segundo plano está minimizado", "Ожидание: игра в фоне свёрнута")
+X(backMenu, "Waiting: a menu, the chat or the inventory is open in the game", "Bekliyor: oyunda menü, sohbet veya envanter açık", "En espera: hay un menú, el chat o el inventario abierto en el juego", "Ожидание: в игре открыто меню, чат или инвентарь")
 X(backFront, "Waiting: goes on when you leave this game", "Bekliyor: ikinci oyundan çıkınca devam eder", "En espera: sigue cuando salgas de ese juego", "Ожидание: продолжит, когда вы выйдете из этой игры")
 X(spot, "Show the place", "Yeri göster", "Mostrar el lugar", "Указать место")
 X(spotAgain, "Change the place", "Yeri değiştir", "Cambiar el lugar", "Изменить место")

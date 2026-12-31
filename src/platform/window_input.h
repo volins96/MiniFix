@@ -30,6 +30,9 @@ public:
     Way mouseWay();
     // For the next click: the game surely holds the mouse although it does not look like it.
     void trustMouse() { trust_ = true; }
+    // Minecraft in front shows the mouse only while a menu, the chat or the inventory is open.
+    bool showsMouse() const;
+    bool hidesMouse() const { return hidesMouse_; }
     void release(Key key);
     void releaseAll();
 
@@ -40,6 +43,7 @@ private:
     bool pointsAtGame() const;
 
     HWND window_;
+    bool hidesMouse_ = false;     // this kind of window hides the mouse while the player walks
     bool messagesOnly_ = false;   // this kind of window takes messages at all times
     bool holdsMouse_ = false;     // the game reads the mouse itself while it is in front
     bool trust_ = false;

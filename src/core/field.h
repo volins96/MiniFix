@@ -22,6 +22,8 @@ double fieldLane(int lane, int columns, int rows, FieldWork work);
 struct FieldPlace {
     double x = 0, z = 0;
     double yaw = 0, pitch = 0;
+    double y = 0;
+    std::string world;
 };
 
 // Reads "/execute in minecraft:overworld run tp @s 1.50 64.00 -3.50 180.00 90.00".
@@ -32,6 +34,8 @@ struct FieldProgress {
     int columns = 0, rows = 0;  // 0: nothing has been started
     FieldWork work = FieldWork::Both;
     double x = 0, z = 0;        // the middle of the first block
+    double y = 0;
+    std::string world;
     int face = 0;               // quarter turns
     int next = 0;               // the first block of the way that is not done
     int total = 0;              // blocks of the way; picking up needs fewer than the field has
@@ -39,6 +43,7 @@ struct FieldProgress {
     // How the player walks, measured once: blocks per tick, and the moment within a tick
     // at which keys arrive in time.
     double forward = 0, other = 0, moment = 0;
+    bool begun = false;         // since the user started the work
 
     int shown() const { return total ? static_cast<int>(static_cast<long long>(next) * columns * rows / total) : 0; }
 };
@@ -65,7 +70,9 @@ enum class FieldEnd { Done, Interrupted, NoPlace, Look, Outside, Stuck };
 
 // Starts a new field where the player stands, or goes on with the old one when the
 // player is inside it and not on its first block. Picking up may follow at once on
-// another kind of work, from the place where that ended.
-FieldEnd workField(FieldGame& game, int columns, int rows, FieldProgress& progress, FieldWork work = FieldWork::Both, int seedSlots = 4);
+// another kind of work, from the place where that ended. `again`: the
+// user has not started it anew since the last call, so no other field begins. A player
+// who has been teleported is outside the old one.
+FieldEnd workField(FieldGame& game, int columns, int rows, FieldProgress& progress, FieldWork work = FieldWork::Both, int seedSlots = 4, bool again = false);
 
 }  // namespace mf

@@ -110,6 +110,7 @@ std::string App::statusText(Tool tool, const ToolStatus& st) const {
             return t(Str::ready) + (untried ? ". " + t(Str::tryFirst) : "");
         }
         if (st.hint == Hint::GameMinimized) return t(Str::backMin);
+        if (st.hint == Hint::GameMenu) return t(Str::backMenu);
         if (st.state == RunState::Waiting) return t(Str::backFront);
         if (b.field) return t(Str::running) + ", " + t(Str::blockN) + " " + std::to_string(std::max(1LL, st.count)) + " / " + std::to_string(b.columns * b.rows) + ", " + formatClock(st.seconds);
         if (st.macroId == kTryRun) return st.count == 0 ? t(Str::tryGo) : t(Str::tryRun) + " " + std::to_string(st.count) + " / " + std::to_string(kTryCount);

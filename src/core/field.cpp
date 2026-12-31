@@ -30,6 +30,7 @@ constexpr double kStray = 0.7;       // blocks beside the planned way: the playe
 constexpr double kLeaveMs = 100;     // a game that loses the focus lets go of its keys within this time
 constexpr double kWatchMs = 25;      // how often to look whether the user has left the game
 constexpr int kStandTicks = 6;
+constexpr double kOtherHeight = 3;   // blocks
 constexpr double kReach = 1.4;       // blocks; things on the ground come to a player who is this near on each side
 constexpr double kSpill = 0.8;       // blocks; so far beside the field broken crops still lie
 constexpr double kRadians = 3.14159265358979323846 / 180;
@@ -66,7 +67,8 @@ private:
     FieldEnd work() {
         FieldPlace at;
         if (!look(at)) return end_;
-        if (!goesOn(at) && !follows(at)) begin(at);
+        if (!p_.begun && !goesOn(at) && !follows(at)) begin(at);
+        p_.begun = true;
         if (!check(at)) return end_;
         // Measured before: a field that goes on does not need it again.
         if (p_.other > 0) speed_ = {p_.forward, p_.other}, moment_ = p_.moment;
@@ -104,7 +106,11 @@ private:
 
     enum class Leg { Whole, KeysLost, Strayed, Ended };
 
+    // The same numbers in another world, or far above or below, are another place.
+    bool sameWorld(const FieldPlace& at) const { return at.world == p_.world && std::fabs(at.y - p_.y) < kOtherHeight; }
+
     bool goesOn(const FieldPlace& at) const {
+        if (!sameWorld(at)) return false;
         if (p_.columns != columns_ || p_.rows != rows_ || p_.work != work_ || p_.next <= 0 || p_.next >= total_) return false;
         if (std::fabs(turnFrom(at.yaw, p_.face)) > 45) return false;
         Spot s = spot(at);
@@ -114,7 +120,7 @@ private:
 
     // What was broken disappears after five minutes, so there is no time to go back first.
     bool follows(const FieldPlace& at) {
-        if (work_ != FieldWork::Collect || p_.columns != columns_ || p_.rows != rows_) return false;
+        if (!sameWorld(at) || work_ != FieldWork::Collect || p_.columns != columns_ || p_.rows != rows_) return false;
         if (p_.work == FieldWork::Collect ? !p_.sameField || p_.next > 0 : p_.next == 0) return false;
         if (std::fabs(turnFrom(at.yaw, p_.face)) > 45 || !inside(spot(at))) return false;
         p_.work = work_;
@@ -132,6 +138,8 @@ private:
         p_.total = total_;
         p_.x = std::floor(at.x) + 0.5;
         p_.z = std::floor(at.z) + 0.5;
+        p_.y = at.y;
+        p_.world = at.world;
         p_.face = static_cast<int>(std::lround(at.yaw / 90));
     }
 
@@ -162,6 +170,7 @@ private:
     }
 
     bool check(const FieldPlace& at, double room = 1) {
+        if (!sameWorld(at)) return stop(FieldEnd::Outside);
         turn_ = turnFrom(at.yaw, p_.face);
         if (std::fabs(turn_) > kMostTurn || at.pitch < kLeastPitch) return stop(FieldEnd::Look);
         here_ = spot(at);
@@ -572,10 +581,14 @@ bool parsePlace(const std::string& text, FieldPlace& p) {
     if (std::sscanf(text.c_str() + at + 11, "%lf %lf %lf %lf %lf", &v[0], &y, &v[1], &v[2], &v[3]) != 5) return false;
     for (double d : v)
         if (!std::isfinite(d) || std::fabs(d) > 1e8) return false;
-    p = {v[0], v[1], v[2], v[3]};
+    if (!std::isfinite(y)) return false;
+    p = {v[0], v[1], v[2], v[3], y, text.substr(12, at - 12)};
     return true;
 }
 
-FieldEnd workField(FieldGame& game, int columns, int rows, FieldProgress& progress, FieldWork work, int seedSlots) { return Worker(game, columns, rows, progress, work, seedSlots).run(); }
+FieldEnd workField(FieldGame& game, int columns, int rows, FieldProgress& progress, FieldWork work, int seedSlots, bool again) {
+    if (!again) progress.begun = false;
+    return Worker(game, columns, rows, progress, work, seedSlots).run();
+}
 
 }  // namespace mf

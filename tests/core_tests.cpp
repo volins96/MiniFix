@@ -139,8 +139,8 @@ static void speeds() {
 class TestField : public FieldGame {
 public:
     double frame = 5, phase = 0;    // ms
-    double x = 0.5, z = 0.5, yaw = 180, pitch = 90, speed = 1;
-    double shoveAt = 1e18, breakAt = 1e18, leaveAt = 1e18, freezeAt = 1e18, hitchAt = 1e18, hitch = 0;
+    double x = 0.5, y = 64.94, z = 0.5, yaw = 180, pitch = 90, speed = 1;
+    double jumpAt = 1e18, shoveAt = 1e18, breakAt = 1e18, leaveAt = 1e18, freezeAt = 1e18, hitchAt = 1e18, hitch = 0;
     double deaf = 0, deafFrom = 1e18;  // clicks do not arrive for so long before the user leaves
     double leaveEvery = 0;                 // the user changes windows again and again
     int seedSlots = 4, used = 0;
@@ -172,7 +172,7 @@ public:
         if (!waitUntil(nextFrame_ + 5)) return false;
         known = copies;
         char text[160];
-        std::snprintf(text, sizeof text, "/execute in minecraft:overworld run tp @s %.2f %.2f %.2f %.2f %.2f", x, 64.94, z, yaw, pitch);
+        std::snprintf(text, sizeof text, "/execute in minecraft:overworld run tp @s %.2f %.2f %.2f %.2f %.2f", x, y, z, yaw, pitch);
         CHECK(parsePlace(text, p));
         return true;
     }
@@ -242,6 +242,7 @@ private:
             x = std::clamp(x, 0.3, columns - 0.3);
             z = std::clamp(z, 1.3 - rows, 0.7);
         }
+        if (time_ >= jumpAt) { jumpAt = 1e18; x += 200; }
         if (time_ >= shoveAt) { shoveAt = 1e18; x += 0.8; z -= 0.7; }
         vx_ = std::fabs(vx_ * 0.546) < 0.003 ? 0 : vx_ * 0.546;
         vz_ = std::fabs(vz_ * 0.546) < 0.003 ? 0 : vz_ * 0.546;
@@ -490,6 +491,30 @@ static void fields() {
         g.x = g.z = 0.5;
         CHECK(workField(g, 9, 9, p) == FieldEnd::Stuck);
     }
+    // Teleported while it works: no clicks there, and it goes on when the player is back.
+    for (double x : {60.5, 0.5})
+        for (double at = 2600; at < 20000; at += 1330) {
+            TestField g(9, 9);
+            g.breakAt = at;
+            FieldProgress p;
+            CHECK(workField(g, 9, 9, p) == FieldEnd::Interrupted);
+            g.waitUntil(g.now() + 500);
+            const double wasX = g.x;
+            (x > 1 ? g.x : g.y) += 60;
+            const int next = p.next, clicks = g.clicks;
+            for (int i = 0; i < 3; ++i) CHECK(workField(g, 9, 9, p, FieldWork::Both, 4, true) == FieldEnd::Outside && p.next == next);
+            CHECK(g.clicks == clicks);
+            g.x = wasX;
+            g.y = 64.94;
+            CHECK(workField(g, 9, 9, p, FieldWork::Both, 4, true) == FieldEnd::Done && !g.wrong());
+        }
+    {
+        TestField g(9, 9);
+        g.jumpAt = 9000;
+        FieldProgress p;
+        CHECK(workField(g, 9, 9, p) == FieldEnd::Outside && p.next > 9);
+    }
+
     FieldPlace place;
     CHECK(!parsePlace("", place) && !parsePlace("/execute in x run tp @s 1 2", place) && !parsePlace("tp @s 1 2 3 4 5", place));
     CHECK(fieldSlots(8, 8, 4) == 1 && fieldSlots(9, 9, 4) == 2 && fieldSlots(9, 9, 1) == 1 && fieldSlots(32, 32, 4) == 4 && fieldSlots(32, 32, 9) == 9);

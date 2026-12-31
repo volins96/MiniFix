@@ -53,12 +53,20 @@ WindowInput::WindowInput(HWND window) : window_(window) {
     GetClassNameW(window, name, 64);
     messagesOnly_ = !lstrcmpW(name, L"GLFW30") || !lstrcmpW(name, L"LWJGL");  // Minecraft up to 26.2
     holdsMouse_ = !lstrcmpW(name, L"SDL_app");
+    hidesMouse_ = messagesOnly_ || holdsMouse_;
 }
 
 // A real click goes to the window under the mouse, whichever is in front.
 bool WindowInput::pointsAtGame() const {
     POINT p{};
     return GetCursorPos(&p) && GetAncestor(WindowFromPoint(p), GA_ROOT) == window_;
+}
+
+bool WindowInput::showsMouse() const {
+    if (!hidesMouse_ || GetForegroundWindow() != window_) return false;
+    CURSORINFO c{};
+    c.cbSize = sizeof c;
+    return GetCursorInfo(&c) && c.flags & CURSOR_SHOWING && c.hCursor;
 }
 
 WindowInput::Way WindowInput::mouseWay() {

@@ -27,7 +27,7 @@ struct Shared {
     LONGLONG clickTime[4096];
     LONG clickTimes;
     // A little Minecraft with a field of 4 x 3 blocks, north and east of 0, 1.
-    LONG playing, menu, menuClicks, cut[12], sown[12];
+    LONG playing, menu, menuClicks, chat, typed, cut[12], sown[12];
     double x, z, yaw;
     // As Minecraft since 26.3: in front it holds the mouse and reads only the device.
     LONG captures, captured, real, missed;
@@ -38,6 +38,7 @@ constexpr UINT kToFront = WM_APP + 1;
 
 static std::atomic<int> g_lefts{0}, g_rights{0};
 static std::atomic<bool> g_held[256];
+static int g_opens = 0;
 
 static void copyPlace(HWND w) {
     wchar_t text[160];
@@ -101,7 +102,18 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     Shared& s = *g_shared;
     if (s.captures) {
         if (m == WM_SETFOCUS) SetTimer(w, 1, 60, nullptr);  // a frame or two later
-        if (m == WM_TIMER) return KillTimer(w, 1), capture(w, GetForegroundWindow() == w && !s.menu), 0;
+        if (m == WM_TIMER && wp == 1) return KillTimer(w, 1), capture(w, GetForegroundWindow() == w && !s.menu), 0;
+        if (m == WM_TIMER && wp == 2) {  // the chat or the inventory
+            KillTimer(w, 2);
+            if (!s.menu) s.menu = 1, s.chat = g_opens == 0x14, capture(w, false);
+            else if (!s.chat) s.menu = 0, capture(w, GetForegroundWindow() == w);
+            return 0;
+        }
+        if (m == WM_KEYDOWN && s.playing && !(lp >> 30 & 1)) {
+            const int key = static_cast<int>(lp >> 16 & 0xFF);
+            if (s.menu && key != 1 && !(key == 0x12 && !s.chat)) ++s.typed;
+            else if (key == 0x14 || key == 0x12) g_opens = key, SetTimer(w, 2, 50, nullptr);  // with the next tick
+        }
         if (m == WM_KILLFOCUS) capture(w, false);
         if (m == WM_SETCURSOR && s.captured) return SetCursor(nullptr), TRUE;
         if (m == WM_INPUT && s.captured) {
@@ -141,6 +153,7 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
                 g_held[scan] = true;
                 if (scan == 1 && s.playing) {  // Esc
                     s.menu = !s.menu;
+                    s.chat = 0;
                     if (s.captures) capture(w, !s.menu && GetForegroundWindow() == w);
                 }
                 if (scan == 0x2E && g_held[0x3D] && s.playing) copyPlace(w);
@@ -712,8 +725,9 @@ int wmain(int argc, wchar_t** argv) {
             b.columns = 4;
             b.rows = 3;
             apply();
-            // In front all the time, then to and fro, then with the menu open for a while.
-            for (int kind = 0; kind < 3; ++kind) {
+            // In front all the time, then to and fro, then with the menu, the chat or the
+            // inventory open for a while. At last the user leaves the game with that open.
+            for (int kind = 0; kind < 7; ++kind) {
                 good = false;
                 for (int tries = 0; tries < 3 && !good; ++tries) {
                     play();
@@ -726,12 +740,15 @@ int wmain(int argc, wchar_t** argv) {
                     s.playing = 1;
                     CHECK(engine.start(Tool::Background));
                     int switches = 0;
-                    if (kind == 2) {
+                    if (kind >= 2) {
+                        const WORD opens = kind == 2 ? 1 : kind % 2 ? 0x14 : 0x12;
                         CHECK(waitFor([&] { return engine.status(Tool::Background).count >= 5; }, 15000));
-                        userTap(1);
+                        userTap(opens);
                         CHECK(waitFor([&] { return s.menu == 1; }, 500));
+                        CHECK(waitFor([&] { return engine.status(Tool::Background).hint == Hint::GameMenu; }, 500));
                         Sleep(1500);
-                        userTap(1);
+                        if (kind < 5) userTap(kind == 4 ? opens : 1);
+                        else other.front();
                     }
                     for (const DWORD until = GetTickCount() + 40000; !off(Tool::Background) && GetTickCount() < until;) {
                         if (kind != 1 || waitFor([&] { return off(Tool::Background); }, 900)) { Sleep(20); continue; }
@@ -742,13 +759,31 @@ int wmain(int argc, wchar_t** argv) {
                     Sleep(150);
                     LONG cut = 0, sown = 0;
                     for (int k = 0; k < 12; ++k) cut += s.cut[k] > 0, sown += s.sown[k] > 0;
-                    std::printf("    hint %d, %ld cut, %ld sown, %ld real clicks, %ld missed, %ld in the menu, %d switches\n", static_cast<int>(engine.status(Tool::Background).hint), cut, sown, s.real, s.missed, s.menuClicks, switches);
-                    good = engine.status(Tool::Background).hint == Hint::FieldDone && cut == 12 && sown == 12 && s.real > 0 && s.menuClicks <= 2 && (kind || !s.missed);
+                    std::printf("    hint %d, %ld cut, %ld sown, %ld real clicks, %ld missed, %ld in the menu, %ld typed, %d switches\n", static_cast<int>(engine.status(Tool::Background).hint), cut, sown, s.real, s.missed, s.menuClicks, s.typed, switches);
+                    good = engine.status(Tool::Background).hint == Hint::FieldDone && cut == 12 && sown == 12 && s.real > 0 && !s.menuClicks && !s.typed && !s.menu && (kind || !s.missed);
                     CHECK(other.s->down[0] == 0 && other.s->down[1] == 0);
                     CHECK(!isKeyDown(mouseKey(MouseLeft)) && !isKeyDown(mouseKey(MouseRight)));
                 }
                 CHECK(good);
             }
+            std::printf("    teleported and back\n");
+            play();
+            fresh26.clear();
+            fresh26.front();
+            CHECK(waitFor([&] { return s.captured == 1; }, 1000));
+            s.x = 0.3;
+            s.z = 0.7;
+            s.yaw = 180;
+            s.playing = 1;
+            CHECK(engine.start(Tool::Background));
+            CHECK(waitFor([&] { return engine.status(Tool::Background).count >= 5; }, 15000));
+            do s.x = s.x + 60; while (Sleep(60), s.x < 30);  // the player walks at the same time
+            CHECK(waitFor([&] { return engine.status(Tool::Background).hint == Hint::FieldOutside; }, 6000));
+            const LONG clicks = s.down[0] + s.down[1];
+            Sleep(2000);
+            CHECK(s.down[0] + s.down[1] == clicks && !off(Tool::Background));
+            s.x = s.x - 60;
+            CHECK(waitFor([&] { return off(Tool::Background); }, 30000) && engine.status(Tool::Background).hint == Hint::FieldDone);
             b.title.clear();
             b.field = false;
         }

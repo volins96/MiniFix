@@ -6,6 +6,7 @@
 #include "../platform/window_input.h"
 #include "step_loop.h"
 
+#include <iterator>
 #include <utility>
 
 namespace mf {
@@ -33,6 +34,8 @@ protected:
     void release(Key key) { input_.release(key); }
     WindowInput::Way mouseWay() { return input_.mouseWay(); }
     void trustMouse() { input_.trustMouse(); }
+    bool showsMouse() const { return input_.showsMouse(); }
+    bool knowsScreens() const { return input_.hidesMouse(); }
 
     void hold(const Step& s, double seconds) {
         if (!wait(0) || !press(s.key, s.x, s.y)) return;
@@ -83,7 +86,6 @@ protected:
 
     const HWND game_;
 
-private:
     bool allowed() override {
         if (!IsWindow(game_)) {
             setHint(Hint::GameClosed);
@@ -102,6 +104,7 @@ private:
         return h == Hint::None;
     }
 
+private:
     void releaseAll() override {
         input_.releaseAll();
         left_ = true;
@@ -152,11 +155,11 @@ public:
 
 private:
     bool step() override {
-        if (!settled()) return true;
+        if (!settled() || !closeScreen()) return true;
         doubt_ = kNever;
         lastClick_ = -kNever;
         unsure_ = 0;
-        const FieldEnd end = workField(*this, columns_, rows_, progress_, work_, seedSlots_);
+        const FieldEnd end = workField(*this, columns_, rows_, progress_, work_, seedSlots_, std::exchange(again_, true));
         Hint why = Hint::None;
         switch (end) {
             case FieldEnd::Interrupted: return true;
@@ -196,6 +199,61 @@ private:
 
     Hint quietHint() const override { return waitingFor_; }
 
+    // Keys would go into the chat and clicks into the inventory, so nothing is sent
+    // while one of them is open.
+    bool allowed() override {
+        const bool open = screenOpen();
+        if (!BackgroundMacro::allowed()) return false;
+        if (open) setHint(Hint::GameMenu);
+        return !open;
+    }
+
+    bool screenOpen() {
+        const HWND front = GetForegroundWindow();
+        const double at = now();
+        // The game opens it a moment after the key. These are the usual keys.
+        bool opens = false;
+        static constexpr uint16_t kOpen[] = {0x01, 0x12, 0x14, 0x35};  // Esc, E, T, /
+        for (size_t i = 0; knowsScreens() && i < std::size(kOpen); ++i) {
+            const bool down = GetAsyncKeyState(static_cast<int>(MapVirtualKeyW(kOpen[i], MAPVK_VSC_TO_VK))) != 0;
+            opens |= down && !openKey_[i];
+            openKey_[i] = down;
+        }
+        if (!front) return screen_;  // a switch is in progress
+        if (front != game_) {
+            // Left open: it has to be closed before the field can go on. The mouse also shows
+            // for a moment when the game loses the focus.
+            if (screen_ && shownAt_ < at - kShownMs) closeIt_ = true;
+            screen_ = false;
+            shownAt_ = kNever;
+            frontAt_ = kNever;
+            opensUntil_ = 0;
+            return false;
+        }
+        if (frontAt_ == kNever) frontAt_ = at, closeIt_ = false;
+        const bool was = screen_;
+        if (!showsMouse()) {
+            shownAt_ = kNever;
+            frontAt_ = -kNever;  // the game has the mouse
+        } else if (shownAt_ == kNever) {
+            shownAt_ = at;
+        }
+        // Coming to the front, the game needs a moment to take the mouse.
+        screen_ = shownAt_ != kNever && at > frontAt_ + kTakesMouseMs;
+        if (opens) opensUntil_ = at + kShownMs;
+        if (at < opensUntil_) screen_ = true;
+        if (screen_ && !was) doubt_ = std::min(doubt_, at - kDoubtMs);
+        return screen_;
+    }
+
+    bool closeScreen() {
+        if (!std::exchange(closeIt_, false)) return true;
+        const Key escape = keyboardKey(0x01);
+        if (!key(escape, true)) return false;
+        release(escape);
+        return wait(kLeaveMs);
+    }
+
     double now() override { return Runner::now(); }
     bool waitUntil(double ms) override {
         for (;;) {
@@ -206,7 +264,7 @@ private:
         }
     }
     bool key(Key k, bool down) override {
-        if (interrupted()) return false;
+        if (interrupted() || (down && !wait(0))) return false;
         if (down && k.type == Key::Mouse && !clickArrives()) return true;
         // The game looks where the player looks, not at the mouse. At the edge a click
         // does not meet a button if a menu is open after all.
@@ -294,6 +352,8 @@ private:
     static constexpr double kDoubtMs = 150;  // a game that is busy with the switch takes this long to read a click
     static constexpr int kMostEscapes = 4;
     static constexpr double kFieldPauseMs = 500;
+    static constexpr double kShownMs = 150;      // the mouse shows for so long: something is open
+    static constexpr double kTakesMouseMs = 250;
 
     const int columns_, rows_;
     const FieldWork work_;
@@ -305,6 +365,10 @@ private:
     WindowInput::Way way_ = WindowInput::Way::Message;
     double doubt_ = kNever, steady_ = 0, lastClick_ = -kNever, lastUnsure_ = -kNever;
     int unsure_ = 0;
+    bool screen_ = false, closeIt_ = false;  // a menu, the chat or the inventory is open; it was open when the user left
+    bool openKey_[4] = {};
+    bool again_ = false;
+    double shownAt_ = kNever, frontAt_ = kNever, opensUntil_ = 0;
     int lastNext_ = -1, escapes_ = 0;
     bool told_ = false;  // the user has been told that the field cannot go on
     double troubleSince_ = 0;
