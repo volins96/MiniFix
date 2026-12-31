@@ -278,14 +278,17 @@ private:
         return std::exchange(doubt_, kNever);
     }
 
-    // A click on its way while the game takes the mouse or lets go of it can get lost.
+    // A click on its way while the user goes to the game or leaves it can get lost.
     void watchMouse() {
         const WindowInput::Way way = mouseWay();
-        if (way != way_ && lastClick_ >= steady_ - kDoubtMs) {
+        const HWND w = GetForegroundWindow();
+        const bool front = w ? w == game_ : front_;  // null: a switch is in progress
+        if ((way != way_ || front != front_) && lastClick_ >= steady_ - kDoubtMs) {
             doubt_ = std::min(doubt_, steady_ - kDoubtMs);
             lost_ = std::max(lost_, Lost::Left);
         }
         way_ = way;
+        front_ = front;
         steady_ = now();
     }
 
@@ -364,6 +367,7 @@ private:
     Lost lost_ = Lost::No;
     WindowInput::Way way_ = WindowInput::Way::Message;
     double doubt_ = kNever, steady_ = 0, lastClick_ = -kNever, lastUnsure_ = -kNever;
+    bool front_ = false;
     int unsure_ = 0;
     bool screen_ = false, closeIt_ = false;  // a menu, the chat or the inventory is open; it was open when the user left
     bool openKey_[4] = {};

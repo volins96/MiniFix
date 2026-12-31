@@ -22,6 +22,7 @@ struct GameWindow {
     HWND window = nullptr;
     bool several = false;
 };
+GameWindow findGame(const std::vector<OpenWindow>& open, const std::string& exe, const std::string& title, HWND chosen);
 GameWindow findGame(const std::string& exe, const std::string& title, HWND chosen);
 
 // File name of the program that owns the window, for example "javaw.exe".

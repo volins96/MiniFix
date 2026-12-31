@@ -1446,13 +1446,15 @@ void App::dialogs(float w, float h) {
             }
             float ly = ui_.beginScroll(makeId("window.list"), {p.cx, cy + 2, p.cw, lh - 4}) + 4;
             const std::string& chosen = pickGame_ ? background().exe : profile().lock.exe;
+            // The lock takes every window of the program, Auto-Farm works in one.
+            const HWND game = pickGame_ && ui_.drawing ? findGame(windows_, chosen, background().title, chosenGame()).window : nullptr;
             for (size_t i = 0; i < windows_.size(); ++i, ly += 46) {
                 const OpenWindow& o = windows_[i];
                 Id id = makeId("window", static_cast<int>(i));
                 Rect r{p.cx + 6, ly, p.cw - 12, 44};
                 if (ui_.area(id, r)) later([this, o] { chooseWindow(o); });
                 if (ui_.drawing) {
-                    bool on = sameExe(o.exe, chosen) && (!pickGame_ || !IsWindow(chosenGame()) || o.window == chosenGame());
+                    bool on = pickGame_ ? o.window == game : sameExe(o.exe, chosen);
                     if (on || ui_.isHot(id)) gfx_.fill(r, ui_.theme.hover, 6);
                     if (on) gfx_.stroke(r, ui_.theme.accent, 1.5f, 6);
                     float ew = std::min(ui_.widthOf(o.exe, kSmall), 200.f);
