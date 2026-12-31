@@ -142,6 +142,7 @@ public:
     double x = 0.5, z = 0.5, yaw = 180, pitch = 90, speed = 1;
     double shoveAt = 1e18, breakAt = 1e18, leaveAt = 1e18, freezeAt = 1e18, hitchAt = 1e18, hitch = 0;
     double deaf = 0, deafFrom = 1e18;  // clicks do not arrive for so long before the user leaves
+    double leaveEvery = 0;                 // the user changes windows again and again
     int seedSlots = 4, used = 0;
     std::vector<std::pair<double, double>> things;  // on the ground
     int clicks = 0, others = 0;  // left clicks, and every other button and slot
@@ -159,7 +160,9 @@ public:
             time_ = next;
             if (time_ >= breakAt) { breakAt = 1e18; if (deaf) doubt_ = time_ - deaf; w_ = s_ = a_ = d_ = false; queue_.clear(); return false; }
             if (time_ >= leaveAt) { leaveAt = 1e18; leftAt = under(); if (deaf) { doubt_ = time_ - deaf; std::erase_if(queue_, [](const auto& e) { return e.first.type == Key::Mouse; }); } lost_ = tells ? menu ? Lost::Menu : Lost::Left : Lost::No; if (menu) freezeAt = time_; w_ = s_ = a_ = d_ = false; }  // the user goes to another window
+            if (leaveEvery > 0 && time_ >= nextLeave_) { nextLeave_ += leaveEvery; lost_ = Lost::Left; doubt_ = std::min(doubt_, time_ - 150); w_ = s_ = a_ = d_ = false; }
             if (time_ >= nextFrame_) doFrame();
+            if (time_ > 600000) return false;
         }
         return true;
     }
@@ -244,7 +247,7 @@ private:
         vz_ = std::fabs(vz_ * 0.546) < 0.003 ? 0 : vz_ * 0.546;
     }
 
-    double time_ = 0, nextFrame_ = 1, vx_ = 0, vz_ = 0;
+    double time_ = 0, nextLeave_ = 500, nextFrame_ = 1, vx_ = 0, vz_ = 0;
     long long ticks_ = 0, forwardAt_ = -100;
     int lefts_ = 0, rights_ = 0, clicks_ = 0;
     Lost lost_ = Lost::No;
@@ -407,6 +410,25 @@ static void fields() {
                 g.wrong();
                 for (size_t i = 0; i < g.cut.size(); ++i) CHECK(g.cut[i] && (work == FieldWork::Harvest || (g.sown[i] && g.crop[i])));
             }
+
+    // Another window about every second: slow, but the field has to go on.
+    double slowest = 0;
+    for (double every : {800., 850., 900., 950., 1000., 1050., 1100., 1300., 1500., 2000.})
+        for (auto [c, r] : {std::pair{4, 3}, {9, 9}, {1, 12}})
+            for (double frame : {7.0, 16.7})
+                for (double phase = 0; phase < 50; phase += 11.3) {
+                    TestField g(c, r);
+                    g.frame = frame;
+                    g.phase = phase;
+                    g.leaveEvery = every;
+                    FieldProgress p;
+                    CHECK(workField(g, c, r, p) == FieldEnd::Done);
+                    slowest = std::max(slowest, g.now() / 1000 / (c * r));
+                    g.leaveEvery = 0;
+                    CHECK(!g.wrong());
+                }
+    std::printf("  with a new window every second a block takes %.2f s at most\n", slowest);
+    CHECK(slowest < 2);
 
     // The user opens a menu with Esc: no clicks in it, and later the field goes on.
     for (double at = 5000; at < 60000; at += 1330) {
