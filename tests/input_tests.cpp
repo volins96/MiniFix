@@ -30,6 +30,7 @@ struct Shared {
     LONG playing, menu, menuClicks, chat, typed, cut[12], sown[12];
     double x, z, yaw;
     // As Minecraft since 26.3: in front it holds the mouse and reads only the device.
+    LONG arrow;  // the mouse looks visible all the time, as over a remote connection
     LONG captures, captured, real, missed;
 };
 
@@ -94,8 +95,15 @@ static void playMinecraft() {
 static void capture(HWND w, bool on) {
     RAWINPUTDEVICE d{1, 2, static_cast<DWORD>(on ? 0 : RIDEV_REMOVE), on ? w : nullptr};
     RegisterRawInputDevices(&d, 1, sizeof d);
+    if (on) {
+        RECT r{};
+        GetWindowRect(w, &r);
+        ClipCursor(&r);
+    } else if (g_shared->captured) {
+        ClipCursor(nullptr);
+    }
     g_shared->captured = on;
-    SetCursor(on ? nullptr : LoadCursorW(nullptr, IDC_ARROW));
+    SetCursor(on && !g_shared->arrow ? nullptr : LoadCursorW(nullptr, IDC_ARROW));
 }
 
 static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
@@ -116,7 +124,7 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             else if (key == 0x14 || key == 0x12) g_opens = key, SetTimer(w, 2, 50, nullptr);  // with the next tick
         }
         if (m == WM_KILLFOCUS) capture(w, false);
-        if (m == WM_SETCURSOR && s.captured) return SetCursor(nullptr), TRUE;
+        if (m == WM_SETCURSOR && s.captured) return SetCursor(s.arrow ? LoadCursorW(nullptr, IDC_ARROW) : nullptr), TRUE;
         if (m == WM_INPUT && s.captured) {
             RAWINPUT raw{};
             UINT size = sizeof raw;
@@ -727,12 +735,15 @@ int wmain(int argc, wchar_t** argv) {
             b.rows = 3;
             apply();
             // In front all the time, then to and fro, then with the menu, the chat or the
-            // inventory open for a while. At last the user leaves the game with that open.
-            for (int kind = 0; kind < 7; ++kind) {
+            // inventory open for a while. At last the user leaves the game with that open. Then again to and fro and
+            // with the chat, while the mouse looks visible.
+            for (int kind = 0; kind < 9; ++kind) {
                 good = false;
                 for (int tries = 0; tries < 3 && !good; ++tries) {
                     play();
+                    other.front();
                     fresh26.clear();
+                    s.arrow = kind >= 7;
                     fresh26.front();
                     CHECK(waitFor([&] { return s.captured == 1; }, 1000));
                     s.x = 0.3;
@@ -741,18 +752,18 @@ int wmain(int argc, wchar_t** argv) {
                     s.playing = 1;
                     CHECK(engine.start(Tool::Background));
                     int switches = 0;
-                    if (kind >= 2) {
-                        const WORD opens = kind == 2 ? 1 : kind % 2 ? 0x14 : 0x12;
+                    if (kind >= 2 && kind != 7) {
+                        const WORD opens = kind == 2 ? 1 : kind % 2 || kind == 8 ? 0x14 : 0x12;
                         CHECK(waitFor([&] { return engine.status(Tool::Background).count >= 5; }, 15000));
                         userTap(opens);
                         CHECK(waitFor([&] { return s.menu == 1; }, 500));
                         CHECK(waitFor([&] { return engine.status(Tool::Background).hint == Hint::GameMenu; }, 500));
                         Sleep(1500);
-                        if (kind < 5) userTap(kind == 4 ? opens : 1);
+                        if (kind < 5 || kind == 8) userTap(kind == 4 ? opens : 1);
                         else other.front();
                     }
                     for (const DWORD until = GetTickCount() + 40000; !off(Tool::Background) && GetTickCount() < until;) {
-                        if (kind != 1 || waitFor([&] { return off(Tool::Background); }, 900)) { Sleep(20); continue; }
+                        if ((kind != 1 && kind != 7) || waitFor([&] { return off(Tool::Background); }, 900)) { Sleep(20); continue; }
                         if (++switches % 2) other.front();
                         else fresh26.front();
                     }

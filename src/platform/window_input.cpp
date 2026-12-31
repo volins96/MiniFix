@@ -62,19 +62,25 @@ bool WindowInput::pointsAtGame() const {
     return GetCursorPos(&p) && GetAncestor(WindowFromPoint(p), GA_ROOT) == window_;
 }
 
-bool WindowInput::showsMouse() const {
-    if (!hidesMouse_ || GetForegroundWindow() != window_) return false;
+// While the player walks, the game hides the mouse and does not let it out of the window.
+// One of the two is enough: over a remote connection the mouse looks visible all the time,
+// and in a game that fills the screen nothing tells that the mouse is kept inside.
+bool WindowInput::takesMouse() const {
     CURSORINFO c{};
     c.cbSize = sizeof c;
-    return GetCursorInfo(&c) && c.flags & CURSOR_SHOWING && c.hCursor;
+    if (GetCursorInfo(&c) && (!(c.flags & CURSOR_SHOWING) || !c.hCursor)) return true;
+    RECT clip{}, r{}, both{};
+    if (!GetClipCursor(&clip) || !GetWindowRect(window_, &r)) return false;
+    const int x = GetSystemMetrics(SM_XVIRTUALSCREEN), y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const RECT all{x, y, x + GetSystemMetrics(SM_CXVIRTUALSCREEN), y + GetSystemMetrics(SM_CYVIRTUALSCREEN)};
+    return !EqualRect(&clip, &all) && IntersectRect(&both, &clip, &r) && EqualRect(&both, &clip);
 }
+
+bool WindowInput::showsMouse() const { return hidesMouse_ && GetForegroundWindow() == window_ && !takesMouse(); }
 
 WindowInput::Way WindowInput::mouseWay() {
     if (messagesOnly_ || GetForegroundWindow() != window_) return Way::Message;
-    CURSORINFO c{};
-    c.cbSize = sizeof c;
-    const bool hidden = GetCursorInfo(&c) && (!(c.flags & CURSOR_SHOWING) || !c.hCursor);
-    if ((hidden || trust_) && pointsAtGame()) {
+    if ((takesMouse() || trust_) && pointsAtGame()) {
         holdsMouse_ = true;
         return Way::Real;
     }
