@@ -111,7 +111,8 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         }
         if (m == WM_KEYDOWN && s.playing && !(lp >> 30 & 1)) {
             const int key = static_cast<int>(lp >> 16 & 0xFF);
-            if (s.menu && key != 1 && !(key == 0x12 && !s.chat)) ++s.typed;
+            // Not Esc, nor the F24 without a scan code from kToFront.
+            if (s.menu && key > 1 && !(key == 0x12 && !s.chat)) ++s.typed;
             else if (key == 0x14 || key == 0x12) g_opens = key, SetTimer(w, 2, 50, nullptr);  // with the next tick
         }
         if (m == WM_KILLFOCUS) capture(w, false);
