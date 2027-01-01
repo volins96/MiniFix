@@ -1226,7 +1226,10 @@ float App::backgroundPage(float x, float y, float w) {
     if (isJava(b.exe) && b.title.find("Minecraft") != std::string::npos) {
         auto p = ui_.beginPanel(makeId("back.minecraft"), x, y, w);
         float cy = p.cy + heading("Minecraft", p.cx, p.cy, p.cw) + 8;
-        y = ui_.endPanel(p, cy + ui_.label(t(Str::backMc), p.cx, cy, p.cw, ui_.theme.ink)) + kGap;
+        cy += ui_.label(t(Str::backMc), p.cx, cy, p.cw, ui_.theme.ink) + 12;
+        const float bw = std::min(ui_.buttonWidth(t(Str::backMcMod)), p.cw);
+        if (ui_.button(makeId("back.mod"), {p.cx, cy, bw, 44}, t(Str::backMcMod))) later([this] { openUrl(L"https://www.curseforge.com/minecraft/mc-mods/no-pause-menu"); });
+        y = ui_.endPanel(p, cy + 44) + kGap;
     }
 
     float sh = 0;
