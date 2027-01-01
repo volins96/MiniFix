@@ -549,12 +549,12 @@ float App::lockPanel(float x, float y, float w, float minH) {
 
 // A mouse with its three buttons. `selected` is 0 for none of them. Returns a newly chosen button or 0.
 constexpr float kMousePickerH = 56 + 172;
-uint16_t App::mousePicker(Id id, uint16_t selected, float x, float y, float w) {
+uint16_t App::mousePicker(const char* id, uint16_t selected, float x, float y, float w) {
     uint16_t chosen = 0;
     const float mid = x + w / 2, bw = std::min(130.f, (w - 112 - 32) / 2);
     auto pick = [&](uint16_t b, Rect r) {
         bool on = selected == b;
-        if (ui_.button(combine(id, b), r, buttonName(b), on ? ButtonKind::Primary : ButtonKind::Choice) && !on) chosen = b;
+        if (ui_.button(makeId(id, b), r, buttonName(b), on ? ButtonKind::Primary : ButtonKind::Choice) && !on) chosen = b;
     };
     pick(MouseMiddle, {mid - 65, y, 130, 44});
     y += 56;
@@ -584,7 +584,7 @@ float App::mousePage(float x, float y, float w) {
     {
         auto p = ui_.beginPanel(makeId("which"), x, y, half, minH);
         float cy = p.cy + heading(t(Str::which), p.cx, p.cy, p.cw) + 4;
-        if (uint16_t b = mousePicker(makeId("which"), m.button, p.cx, cy, p.cw)) { m.button = b; touched(); }
+        if (uint16_t b = mousePicker("which", m.button, p.cx, cy, p.cw)) { m.button = b; touched(); }
         ui_.endPanel(p, cy + kMousePickerH);
     }
     {
@@ -1148,7 +1148,7 @@ float App::holdPanel(float x, float y, float w) {
         auto p = ui_.beginPanel(makeId("keep"), x, y, half, minH);
         float cy = p.cy + heading(t(Str::keepWhat), p.cx, p.cy, p.cw) + 4;
         const bool button = b.holdKey.type == Key::Mouse && b.holdKey.code >= MouseLeft && b.holdKey.code <= MouseMiddle;
-        if (uint16_t chosen = mousePicker(makeId("keep.button"), button ? b.holdKey.code : 0, p.cx, cy, p.cw)) {
+        if (uint16_t chosen = mousePicker("keep.button", button ? b.holdKey.code : 0, p.cx, cy, p.cw)) {
             b.holdKey = mouseKey(chosen);
             listen_ = Listen::None;
             touched();
