@@ -99,7 +99,7 @@ static void sharedFiles() {
     CHECK(r.mouse.autoCps == 100 && r.mouse.manualCps == kMinCps && r.mouse.button <= MouseMiddle && r.mouse.duty == 99);
     CHECK(!r.mouse.hotkey);  // the left button as a shortcut would lock the user out
     CHECK(r.afk.steps.size() == 1 && r.afk.steps[0].seconds == 0.1 && r.afk.count == 1);
-    CHECK(r.background.steps.size() == 1 && r.background.steps[0].x == 1 && r.background.steps[0].after == 0 && r.background.tried == BackgroundConfig::Untried);  // no click without a place, no moves
+    CHECK(r.background.steps.size() == 2 && r.background.steps[1].type == StepType::Move && r.background.steps[0].x == 1 && r.background.steps[0].after == 0 && r.background.tried == BackgroundConfig::Untried);  // no click without a place
     CHECK(!r.background.field && r.background.columns == 32 && r.background.rows == 1 && !r.background.waitInFront && r.background.work == FieldWork::Both);
     Profile fresh;
     CHECK(profileFromText("{\"minifix\":\"profile\",\"profile\":{}}", fresh) && fresh.background.onField() && fresh.background.holdKey == mouseKey(MouseLeft) && fresh.background.work == FieldWork::Both);

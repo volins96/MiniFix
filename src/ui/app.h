@@ -105,6 +105,7 @@ private:
     float gamePanel(float x, float y, float w, float minH);
     float fieldPanel(float x, float y, float w);
     float holdPanel(float x, float y, float w);
+    uint16_t mousePicker(Id id, uint16_t selected, float x, float y, float w);
     float tryPanel(float x, float y, float w);
     float hotkeyPanel(Tool tool, float x, float y, float w, float minH);
     float lockPanel(float x, float y, float w, float minH);

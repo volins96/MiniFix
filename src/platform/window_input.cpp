@@ -54,6 +54,7 @@ WindowInput::WindowInput(HWND window) : window_(window) {
     messagesOnly_ = !lstrcmpW(name, L"GLFW30") || !lstrcmpW(name, L"LWJGL");  // Minecraft up to 26.2
     holdsMouse_ = !lstrcmpW(name, L"SDL_app");
     hidesMouse_ = messagesOnly_ || holdsMouse_;
+    mayShowMouse_ = !lstrcmpW(name, L"LWJGL");
 }
 
 // A real click goes to the window under the mouse, whichever is in front.
@@ -116,6 +117,17 @@ bool WindowInput::press(Key key, double x, double y, bool hover) {
     }
     if (ok) held_.push_back(h);
     return ok;
+}
+
+WindowInput::Move WindowInput::moveWay() const {
+    if (GetForegroundWindow() == window_ && (takesMouse() || mayShowMouse_)) return Move::Real;
+    return hidesMouse_ ? Move::None : Move::Message;
+}
+
+void WindowInput::moveTo(double x, double y) {
+    LPARAM point = 0;
+    const HWND w = windowAt(window_, x, y, point);
+    PostMessageW(w, WM_MOUSEMOVE, buttons(), point);
 }
 
 void WindowInput::up(const Held& h) {

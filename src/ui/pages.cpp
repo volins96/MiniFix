@@ -79,7 +79,7 @@ std::string App::stepText(const Step& s, bool background) const {
         case StepType::Move: x = t(Str::sMove) + ": " + t(dirs[static_cast<int>(s.dir)]); break;
         case StepType::Wait: x = t(Str::sWait); break;
     }
-    if (background && s.type != StepType::Wait) return x;
+    if (background && (s.type == StepType::Click || s.type == StepType::HoldKey)) return x;
     return x + ", " + num(s.seconds, 2) + " " + t(Str::s);
 }
 
@@ -547,6 +547,31 @@ float App::lockPanel(float x, float y, float w, float minH) {
 
 // ---- Mouse macro ------------------------------------------------------------------------------
 
+// A mouse with its three buttons. `selected` is 0 for none of them. Returns a newly chosen button or 0.
+constexpr float kMousePickerH = 56 + 172;
+uint16_t App::mousePicker(Id id, uint16_t selected, float x, float y, float w) {
+    uint16_t chosen = 0;
+    const float mid = x + w / 2, bw = std::min(130.f, (w - 112 - 32) / 2);
+    auto pick = [&](uint16_t b, Rect r) {
+        bool on = selected == b;
+        if (ui_.button(combine(id, b), r, buttonName(b), on ? ButtonKind::Primary : ButtonKind::Choice) && !on) chosen = b;
+    };
+    pick(MouseMiddle, {mid - 65, y, 130, 44});
+    y += 56;
+    pick(MouseLeft, {mid - 56 - 16 - bw, y + 64, bw, 44});
+    pick(MouseRight, {mid + 56 + 16, y + 64, bw, 44});
+    if (ui_.drawing) {
+        Rect r{mid - 56, y, 112, 172};
+        auto part = [&](const char* d, Color c) { gfx_.path(d, r, 0, 0, 112, 172, c, 0, true); };
+        part("M53 4C22 5 6 26 6 62V70H53Z", selected == MouseLeft ? ui_.theme.accent : ui_.theme.hover);
+        part("M59 4C90 5 106 26 106 62V70H59Z", selected == MouseRight ? ui_.theme.accent : ui_.theme.hover);
+        part("M6 76H106V112C106 146 86 168 56 168C26 168 6 146 6 112Z", ui_.theme.input);
+        gfx_.fill({r.x + 48, r.y + 24, 16, 34}, ui_.theme.panel, 8);
+        gfx_.fill({r.x + 52, r.y + 30, 8, 18}, selected == MouseMiddle ? ui_.theme.accent : ui_.theme.muted, 4);
+    }
+    return chosen;
+}
+
 float App::mousePage(float x, float y, float w) {
     MouseConfig& m = profile().mouse;
     y = toolHead(Tool::Mouse, x, y, w);
@@ -559,25 +584,8 @@ float App::mousePage(float x, float y, float w) {
     {
         auto p = ui_.beginPanel(makeId("which"), x, y, half, minH);
         float cy = p.cy + heading(t(Str::which), p.cx, p.cy, p.cw) + 4;
-        float mid = p.cx + p.cw / 2, bw = std::min(130.f, (p.cw - 112 - 32) / 2);
-        auto pick = [&](uint16_t b, Rect r) {
-            bool on = m.button == b;
-            if (ui_.button(makeId("which", b), r, buttonName(b), on ? ButtonKind::Primary : ButtonKind::Choice) && !on) { m.button = b; touched(); }
-        };
-        pick(MouseMiddle, {mid - 65, cy, 130, 44});
-        cy += 56;
-        pick(MouseLeft, {mid - 56 - 16 - bw, cy + 64, bw, 44});
-        pick(MouseRight, {mid + 56 + 16, cy + 64, bw, 44});
-        if (ui_.drawing) {
-            Rect r{mid - 56, cy, 112, 172};
-            auto part = [&](const char* d, Color c) { gfx_.path(d, r, 0, 0, 112, 172, c, 0, true); };
-            part("M53 4C22 5 6 26 6 62V70H53Z", m.button == MouseLeft ? ui_.theme.accent : ui_.theme.hover);
-            part("M59 4C90 5 106 26 106 62V70H59Z", m.button == MouseRight ? ui_.theme.accent : ui_.theme.hover);
-            part("M6 76H106V112C106 146 86 168 56 168C26 168 6 146 6 112Z", ui_.theme.input);
-            gfx_.fill({r.x + 48, r.y + 24, 16, 34}, ui_.theme.panel, 8);
-            gfx_.fill({r.x + 52, r.y + 30, 8, 18}, m.button == MouseMiddle ? ui_.theme.accent : ui_.theme.muted, 4);
-        }
-        ui_.endPanel(p, cy + 172);
+        if (uint16_t b = mousePicker(makeId("which"), m.button, p.cx, cy, p.cw)) { m.button = b; touched(); }
+        ui_.endPanel(p, cy + kMousePickerH);
     }
     {
         auto p = ui_.beginPanel(makeId("speed"), right, y, half, minH);
@@ -880,7 +888,7 @@ float App::stepsPanel(AfkConfig& f, bool background, float x, float y, float w, 
     for (int i = 0; i < n; ++i, ly += 46) {
         Rect r{p.cx + 6, ly, p.cw - 12, 44};
         const Step& step = f.steps[static_cast<size_t>(i)];
-        bool timing = background && step.type != StepType::Wait;
+        bool timing = background && (step.type == StepType::Click || step.type == StepType::HoldKey);
         if (ui_.drawing) gfx_.text(stepText(step, background), {r.x + 10, r.y, r.w - 104, timing ? 24.f : 44.f}, ui_.theme.ink, {15});
         if (ui_.drawing && timing) gfx_.text(stepTiming(step), {r.x + 10, r.y + 23, r.w - 104, 20}, ui_.theme.muted, kSmall);
         if (ui_.iconButton(makeId("step.up", i), {r.right() - 88, r.y, 44, 44}, kUp, i > 0, false, 16)) up = i;
@@ -895,10 +903,6 @@ float App::stepsPanel(AfkConfig& f, bool background, float x, float y, float w, 
     Step& s = background ? newBackStep_ : newStep_;
     std::vector<StepType> types{StepType::HoldKey, StepType::Click, StepType::Move, StepType::Wait};
     std::vector<std::string> kinds{t(background ? Str::sPress : Str::sKey), t(Str::sClick), t(Str::sMove), t(Str::sWait)};
-    if (background) {  // moving the mouse would need the real one
-        types.erase(types.begin() + 2);
-        kinds.erase(kinds.begin() + 2);
-    }
     int type = static_cast<int>(std::find(types.begin(), types.end(), s.type) - types.begin());
     cy += ui_.label(t(Str::stepType), p.cx, cy, p.cw, ui_.theme.muted, {14}) + 6;
     float c = (p.cw - 8) / 2;
@@ -923,7 +927,9 @@ float App::stepsPanel(AfkConfig& f, bool background, float x, float y, float w, 
         if (ui_.drawing) gfx_.text(where, {p.cx + c + 8, cy, c, 44}, s.x < 0 ? ui_.theme.muted : ui_.theme.ink, {15});
         cy += 52;
     }
-    bool press = background && s.type != StepType::Wait;
+    if (background && s.type == StepType::Move)
+        cy += ui_.label(t(Str::moveTip), p.cx, cy, p.cw, isJava(profile().background.exe) ? ui_.theme.warn : ui_.theme.muted, kSmall) + 10;
+    bool press = background && (s.type == StepType::Click || s.type == StepType::HoldKey);
     Rect addButton{p.cx + c + 8, cy, c, 44};
     if (press) {
         // Hold for a while, then wait: the two belong together, such as breaking a block and waiting for the next.
@@ -1132,29 +1138,36 @@ float App::fieldPanel(float x, float y, float w) {
     return std::max(bottom, ui_.endPanel(p, cy));
 }
 
-// One button or key that stays down until the user stops it.
+// One button or key that stays down until the user stops it, and next to it what that is good for.
 float App::holdPanel(float x, float y, float w) {
     BackgroundConfig& b = profile().background;
-    auto p = ui_.beginPanel(makeId("keep"), x, y, w);
-    float cy = p.cy + heading(t(Str::keepWhat), p.cx, p.cy, p.cw) + 12, sh = 0;
-    const bool button = b.holdKey == mouseKey(MouseLeft) || b.holdKey == mouseKey(MouseRight);
-    int kind = ui_.segments(makeId("keep.kind"), p.cx, cy, p.cw, {t(Str::keepLeft), t(Str::keepRight), t(Str::keepKey)}, !button ? 2 : b.holdKey == mouseKey(MouseRight), &sh);
-    if (kind >= 0) {
-        b.holdKey = kind == 2 ? Key{} : mouseKey(kind ? MouseRight : MouseLeft);
-        listen_ = Listen::None;
-        touched();
+    const float half = (w - kGap) / 2, right = x + half + kGap;
+    const float minH = std::max(ui_.naturalHeight(makeId("keep")), ui_.naturalHeight(makeId("keep.about")));
+    float bottom;
+    {
+        auto p = ui_.beginPanel(makeId("keep"), x, y, half, minH);
+        float cy = p.cy + heading(t(Str::keepWhat), p.cx, p.cy, p.cw) + 4;
+        const bool button = b.holdKey.type == Key::Mouse && b.holdKey.code >= MouseLeft && b.holdKey.code <= MouseMiddle;
+        if (uint16_t chosen = mousePicker(makeId("keep.button"), button ? b.holdKey.code : 0, p.cx, cy, p.cw)) {
+            b.holdKey = mouseKey(chosen);
+            listen_ = Listen::None;
+            touched();
+        }
+        cy += kMousePickerH + 12;
+        const Rect key{p.cx, cy, p.cw, 44};
+        if (!button || listen_ == Listen::Hold) keyButton(makeId("keep.key"), key, button ? Key{} : b.holdKey, Listen::Hold, Str::setKey);
+        else if (ui_.button(makeId("keep.key"), key, t(Str::keepKey), ButtonKind::Choice)) listen(Listen::Hold);
+        bottom = ui_.endPanel(p, cy + 44);
     }
-    cy += sh + 12;
-    if (!button) {
-        keyButton(makeId("keep.key"), {p.cx, cy, std::min(p.cw, 220.f), 44}, b.holdKey, Listen::Hold, Str::setKey);
-        cy += 44 + 12;
-    }
+    auto p = ui_.beginPanel(makeId("keep.about"), right, y, half, minH);
+    float cy = p.cy + heading(t(Str::keepAbout), p.cx, p.cy, p.cw) + 12;
+    cy += ui_.label(t(Str::keepAboutD), p.cx, cy, p.cw, ui_.theme.ink) + 18;
     int n = 0;
     for (Str s : {Str::keep1, Str::keep2, Str::keep3}) {
         if (ui_.drawing) gfx_.text(std::to_string(++n) + ".", {p.cx, cy, 22, 21}, ui_.theme.accentText, kBold);
         cy += ui_.label(t(s), p.cx + 24, cy, p.cw - 24, ui_.theme.ink) + 10;
     }
-    return ui_.endPanel(p, cy - 10);
+    return std::max(bottom, ui_.endPanel(p, cy - 10));
 }
 
 float App::tryPanel(float x, float y, float w) {
@@ -1217,8 +1230,8 @@ float App::backgroundPage(float x, float y, float w) {
     }
 
     float sh = 0;
-    int mode = ui_.segments(makeId("back.mode"), x, y, w, {t(Str::keep), t(Str::steps), t(Str::field)}, b.hold ? 0 : b.field ? 2 : 1, &sh);
-    if (mode >= 0) { b.hold = mode == 0; if (mode) b.field = mode == 2; listen_ = Listen::None; touched(); }
+    int mode = ui_.segments(makeId("back.mode"), x, y, w, {t(Str::steps), t(Str::keep), t(Str::field)}, b.hold ? 1 : b.field ? 2 : 0, &sh);
+    if (mode >= 0) { b.hold = mode == 1; if (!b.hold) b.field = mode == 2; listen_ = Listen::None; touched(); }
     y += sh + kGap;
     if (b.hold) return holdPanel(x, y, w);
     if (b.field) return fieldPanel(x, y, w);

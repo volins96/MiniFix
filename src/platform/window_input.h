@@ -34,6 +34,11 @@ public:
     // Minecraft in front lets go of the mouse only while a menu, the chat or the inventory is open.
     bool showsMouse() const;
     bool hidesMouse() const { return hidesMouse_; }
+    // How a mouse move reaches the game now. None: a game that turns the view with the
+    // mouse gets no moves in the background, and with a menu open there is no view to turn.
+    enum class Move { None, Message, Real };
+    Move moveWay() const;
+    void moveTo(double x, double y);  // shares of the client area, as a message
     void release(Key key);
     void releaseAll();
 
@@ -46,6 +51,7 @@ private:
 
     HWND window_;
     bool hidesMouse_ = false;     // this kind of window hides the mouse while the player walks
+    bool mayShowMouse_ = false;   // hides it in a way that cannot be seen from outside
     bool messagesOnly_ = false;   // this kind of window takes messages at all times
     bool holdsMouse_ = false;     // the game reads the mouse itself while it is in front
     bool trust_ = false;

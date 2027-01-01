@@ -351,7 +351,7 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
     // The rest of the page, filled in.
     s.profile().background.exe = "javaw.exe";
     s.profile().background.title = "Minecraft 1.21.11";
-    s.profile().background.steps = {{StepType::Click, mouseKey(MouseLeft), Direction::Right, 2.25, 0.5, 0.5, 1.5}, {StepType::Wait, {}, Direction::Right, 1}, {StepType::HoldKey, keyboardKey(0x39), Direction::Right, 0.1, -1, -1, 0.5}};
+    s.profile().background.steps = {{StepType::Click, mouseKey(MouseLeft), Direction::Right, 2.25, 0.5, 0.5, 1.5}, {StepType::Move, {}, Direction::Left, 2}, {StepType::HoldKey, keyboardKey(0x39), Direction::Right, 0.1, -1, -1, 0.5}};
     for (Lang lang : {Lang::Turkish, Lang::Russian}) {
         s.lang = lang;
         s.profile().background.tried = lang == Lang::Turkish ? BackgroundConfig::Worked : BackgroundConfig::Failed;
@@ -374,7 +374,7 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
         quit(process);
     }
 
-    // Only hold: the first of the three ways.
+    // Only hold: the second of the three ways.
     s.lang = Lang::Turkish;
     s.profile().background.exe = "javaw.exe";
     s.profile().background.hold = true;

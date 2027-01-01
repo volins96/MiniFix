@@ -54,6 +54,25 @@ protected:
         release(s.key);
     }
 
+    // Takes as long when the game cannot see it, so that the other steps keep their time.
+    void move(const Step& s, double seconds) {
+        RECT r{};
+        GetClientRect(game_, &r);
+        const int dx = moveX(s.dir), dy = moveY(s.dir);
+        double t = now();
+        for (int n = static_cast<int>(seconds * 1000 / kMoveEveryMs + 0.5); n > 0 && !interrupted() && !timeIsUp(); --n) {
+            const WindowInput::Move way = input_.moveWay();
+            if (way == WindowInput::Move::Real) {
+                moveMouse(dx, dy);
+            } else if (way == WindowInput::Move::Message && r.right > 0 && r.bottom > 0) {
+                x_ = std::clamp(x_ + static_cast<double>(dx) / r.right, 0.0, 1.0);
+                y_ = std::clamp(y_ + static_cast<double>(dy) / r.bottom, 0.0, 1.0);
+                input_.moveTo(x_, y_);
+            }
+            waitUntil(t += kMoveEveryMs);
+        }
+    }
+
     // A game lets go of all keys when the user goes to another window or opens a menu.
     FieldGame::Lost lostKeys() {
         const HWND front = GetForegroundWindow();
@@ -68,8 +87,9 @@ protected:
 
     void run(const Step& s) override {
         if (s.type == StepType::Wait) return pause(s.seconds);
-        if (s.type == StepType::Move) return;
+        if (s.type == StepType::Move) return move(s, s.seconds);
         hold(s, s.seconds);
+        if (s.type == StepType::Click) x_ = s.x, y_ = s.y;
         if (!interrupted() && s.after > 0) pause(s.after);
     }
 
@@ -115,6 +135,7 @@ private:
 
     const bool waitInFront_;
     WindowInput input_;
+    double x_ = 0.5, y_ = 0.5;  // where the mouse is for a game in the background
     bool wasFront_ = false, wasEscape_ = false;
     bool left_ = true;  // the user may have been in that game just now
 };
@@ -138,7 +159,8 @@ private:
             if (!pid || pid == GetCurrentProcessId()) since = now();
         }
         while (count() < kTryCount) {
-            hold(first_, std::min(first_.seconds, kTryLongest));
+            if (first_.type == StepType::Move) move(first_, std::min(first_.seconds, kTryLongest));
+            else hold(first_, std::min(first_.seconds, kTryLongest));
             if (interrupted()) return true;
             setCount(count() + 1);
             if (!wait(std::clamp(first_.after, 0.4, kTryLongest) * 1000)) return true;

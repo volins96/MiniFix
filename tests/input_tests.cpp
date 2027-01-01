@@ -23,13 +23,14 @@ struct Shared {
     LONG keyDown[256], keyUp[256];  // by scan code
     LONG order[64], orderCount;
     LONG moves, activations;
-    LPARAM clickedAt;
+    LPARAM clickedAt, movedTo;
     LONGLONG clickTime[4096];
     LONG clickTimes;
     // A little Minecraft with a field of 4 x 3 blocks, north and east of 0, 1.
     LONG playing, menu, menuClicks, chat, typed, cut[12], sown[12];
     double x, z, yaw;
     // As Minecraft since 26.3: in front it holds the mouse and reads only the device.
+    LONG turned;   // the view, by the raw moves
     LONG pressed;  // the left button is down for the game
     LONG arrow;  // the mouse looks visible all the time, as over a remote connection
     LONG captures, captured, real, missed;
@@ -131,6 +132,7 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             UINT size = sizeof raw;
             GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER));
             const USHORT f = raw.data.mouse.usButtonFlags;
+            s.turned += raw.data.mouse.lLastX;
             if (f & RI_MOUSE_LEFT_BUTTON_DOWN) ++g_lefts, ++s.down[0], ++s.real, s.pressed = 1;
             if (f & RI_MOUSE_LEFT_BUTTON_UP) ++s.up[0], s.pressed = 0;
             if (f & RI_MOUSE_RIGHT_BUTTON_DOWN) ++g_rights, ++s.down[1], ++s.real;
@@ -155,7 +157,7 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         case WM_RBUTTONUP: ++s.up[1]; return 0;
         case WM_MBUTTONDOWN: ++s.down[2]; return 0;
         case WM_MBUTTONUP: ++s.up[2]; return 0;
-        case WM_MOUSEMOVE: ++s.moves; return 0;
+        case WM_MOUSEMOVE: ++s.moves; s.movedTo = lp; return 0;
         case WM_ACTIVATE: s.activations += LOWORD(wp) != WA_INACTIVE; break;
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
@@ -591,6 +593,22 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(game.s->keyDown[W] == 2 && other.s->keyDown[W] == 0);
         engine.stop(Tool::Background);
 
+        std::printf("  moves the mouse in the back\n");
+        b.steps = {{StepType::Move, {}, Direction::Right, 0.5}, {StepType::Move, {}, Direction::Up, 0.2}};
+        b.loop = LoopMode::Count;
+        b.count = 1;
+        apply();
+        play();
+        GetCursorPos(&from);
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return off(Tool::Background); }, 3000));
+        Sleep(50);
+        GetCursorPos(&to);
+        std::printf("    %ld moves to %d,%d\n", game.s->moves, LOWORD(game.s->movedTo), HIWORD(game.s->movedTo));
+        CHECK(game.s->moves == 70 && std::abs(LOWORD(game.s->movedTo) - 299) <= 1 && std::abs(HIWORD(game.s->movedTo) - 90) <= 1);
+        CHECK(other.s->moves == 0 && from.x == to.x && from.y == to.y);
+        b.loop = LoopMode::Unlimited;
+
         std::printf("  only holds a button down\n");
         b.hold = true;
         b.steps.clear();
@@ -657,6 +675,26 @@ int wmain(int argc, wchar_t** argv) {
                 CHECK(held("in the back"));
                 engine.stop(Tool::Background);
                 CHECK(waitFor([&] { return !s.pressed; }, 500) && !isKeyDown(mouseKey(MouseLeft)));
+                // The view turns in front only, and the step takes as long in the back.
+                b.hold = false;
+                b.steps = {{StepType::Move, {}, Direction::Right, 0.5}};
+                b.loop = LoopMode::Count;
+                b.count = 1;
+                apply();
+                for (bool front : {false, true}) {
+                    if (front) mc.front();
+                    Sleep(300);
+                    const LONG turned = s.turned, moves = s.moves;
+                    const DWORD began = GetTickCount();
+                    CHECK(engine.start(Tool::Background));
+                    CHECK(waitFor([&] { return off(Tool::Background); }, 3000));
+                    const DWORD took = GetTickCount() - began;
+                    Sleep(50);
+                    std::printf("    turned by %ld in %lu ms, %s\n", s.turned - turned, took, front ? "in front" : "in the back");
+                    CHECK(s.turned - turned == (front ? 150 : 0) && took >= 450 && (front || s.moves == moves));
+                }
+                b.steps.clear();
+                b.loop = LoopMode::Unlimited;
             }
             Sleep(200);
             DeleteFileW(java.c_str());

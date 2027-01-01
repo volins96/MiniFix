@@ -55,9 +55,12 @@ double AfkConfig::loopSeconds() const {
 }
 
 const Step* BackgroundConfig::firstAction() const {
-    for (const Step& s : steps)
-        if (s.type != StepType::Wait) return &s;
-    return nullptr;
+    const Step* move = nullptr;
+    for (const Step& s : steps) {
+        if (s.type == StepType::Move && !move) move = &s;
+        if (s.type == StepType::Click || s.type == StepType::HoldKey) return &s;
+    }
+    return move;
 }
 
 Profile emptyProfile(std::string name) {
@@ -317,8 +320,7 @@ static void readLoop(const Json& a, AfkConfig& c, bool background) {
             s.y = num(x["y"], -1, -1, 1);
             if (s.x < 0 || s.y < 0) continue;  // a click without a place
         }
-        if (background && s.type == StepType::Move) continue;
-        if (background && s.type != StepType::Wait) s.after = num(x["after"], 0, 0, 3600);
+        if (background && (s.type == StepType::Click || s.type == StepType::HoldKey)) s.after = num(x["after"], 0, 0, 3600);
         bool ok = s.type == StepType::HoldKey ? s.key.type == Key::Keyboard : s.type != StepType::Click || s.key.type == Key::Mouse;
         if (ok && c.steps.size() < kMaxSteps) c.steps.push_back(s);
     }
