@@ -105,14 +105,15 @@ std::string App::statusText(Tool tool, const ToolStatus& st) const {
                 std::string problem = backgroundProblem();
                 if (!problem.empty()) return problem;
             }
-            if (int done = b.field ? engine_->fieldLeftAt() : 0) return fill(t(Str::fieldLeft), std::to_string(done) + " / " + std::to_string(b.columns * b.rows));
-            bool untried = b.tried == BackgroundConfig::Untried && !tryAsk_ && !b.exe.empty() && !b.field && b.firstAction();
+            if (int done = b.onField() ? engine_->fieldLeftAt() : 0) return fill(t(Str::fieldLeft), std::to_string(done) + " / " + std::to_string(b.columns * b.rows));
+            bool untried = b.tried == BackgroundConfig::Untried && !tryAsk_ && !b.exe.empty() && b.onSteps() && b.firstAction();
             return t(Str::ready) + (untried ? ". " + t(Str::tryFirst) : "");
         }
         if (st.hint == Hint::GameMinimized) return t(Str::backMin);
         if (st.hint == Hint::GameMenu) return t(Str::backMenu);
         if (st.state == RunState::Waiting) return t(Str::backFront);
-        if (b.field) return t(Str::running) + ", " + t(Str::blockN) + " " + std::to_string(std::max(1LL, st.count)) + " / " + std::to_string(b.columns * b.rows) + ", " + formatClock(st.seconds);
+        if (b.hold) return t(Str::running) + ", " + t(Str::holding) + ", " + formatClock(st.seconds);
+        if (b.onField()) return t(Str::running) + ", " + t(Str::blockN) + " " + std::to_string(std::max(1LL, st.count)) + " / " + std::to_string(b.columns * b.rows) + ", " + formatClock(st.seconds);
         if (st.macroId == kTryRun) return st.count == 0 ? t(Str::tryGo) : t(Str::tryRun) + " " + std::to_string(st.count) + " / " + std::to_string(kTryCount);
         return t(Str::running) + ", " + t(Str::loopN) + " " + std::to_string(st.count) + ", " + formatClock(st.seconds);
     }
@@ -919,7 +920,7 @@ float App::stepsPanel(AfkConfig& f, bool background, float x, float y, float w, 
         std::string label = spotLeft_ ? std::to_string(spotLeft_) : t(s.x < 0 ? Str::spot : Str::spotAgain);
         if (ui_.button(makeId("new.spot"), {p.cx, cy, c, 44}, label)) later([this] { pickSpot(); });
         std::string where = s.x < 0 ? t(Str::spotNone) : spotText(s);
-        if (ui_.drawing) gfx_.text(where, {p.cx + c + 8, cy, c, 44}, s.x < 0 ? ui_.theme.warn : ui_.theme.ink, {15});
+        if (ui_.drawing) gfx_.text(where, {p.cx + c + 8, cy, c, 44}, s.x < 0 ? ui_.theme.muted : ui_.theme.ink, {15});
         cy += 52;
     }
     bool press = background && s.type != StepType::Wait;
@@ -947,11 +948,12 @@ float App::stepsPanel(AfkConfig& f, bool background, float x, float y, float w, 
         number(makeId("new.seconds"), {p.cx, cy, 84, 44}, s.seconds, 0.1, 3600, 1);
         if (ui_.drawing) gfx_.text(t(Str::secs), {p.cx + 94, cy, c - 94, 44}, ui_.theme.muted, {15});
     }
-    if (ui_.button(makeId("new.add"), addButton, t(Str::add), ButtonKind::Normal, (s.type != StepType::HoldKey || s.key) && (!place || s.x >= 0)) && f.steps.size() < 200) {
+    if (ui_.button(makeId("new.add"), addButton, t(Str::add), ButtonKind::Normal, s.type != StepType::HoldKey || s.key) && f.steps.size() < 200) {
         Step add = s;
         if (s.type == StepType::Click) add.key = mouseKey(stepButton_);
         else if (s.type != StepType::HoldKey) add.key = {};
         if (!place) add.x = add.y = -1;
+        else if (add.x < 0) add.x = add.y = 0.5;
         if (press && !newBackHold_) add.seconds = kTapSeconds;
         if (!press) add.after = 0;
         s.x = s.y = -1;  // every click gets a place of its own
@@ -1130,6 +1132,31 @@ float App::fieldPanel(float x, float y, float w) {
     return std::max(bottom, ui_.endPanel(p, cy));
 }
 
+// One button or key that stays down until the user stops it.
+float App::holdPanel(float x, float y, float w) {
+    BackgroundConfig& b = profile().background;
+    auto p = ui_.beginPanel(makeId("keep"), x, y, w);
+    float cy = p.cy + heading(t(Str::keepWhat), p.cx, p.cy, p.cw) + 12, sh = 0;
+    const bool button = b.holdKey == mouseKey(MouseLeft) || b.holdKey == mouseKey(MouseRight);
+    int kind = ui_.segments(makeId("keep.kind"), p.cx, cy, p.cw, {t(Str::keepLeft), t(Str::keepRight), t(Str::keepKey)}, !button ? 2 : b.holdKey == mouseKey(MouseRight), &sh);
+    if (kind >= 0) {
+        b.holdKey = kind == 2 ? Key{} : mouseKey(kind ? MouseRight : MouseLeft);
+        listen_ = Listen::None;
+        touched();
+    }
+    cy += sh + 12;
+    if (!button) {
+        keyButton(makeId("keep.key"), {p.cx, cy, std::min(p.cw, 220.f), 44}, b.holdKey, Listen::Hold, Str::setKey);
+        cy += 44 + 12;
+    }
+    int n = 0;
+    for (Str s : {Str::keep1, Str::keep2, Str::keep3}) {
+        if (ui_.drawing) gfx_.text(std::to_string(++n) + ".", {p.cx, cy, 22, 21}, ui_.theme.accentText, kBold);
+        cy += ui_.label(t(s), p.cx + 24, cy, p.cw - 24, ui_.theme.ink) + 10;
+    }
+    return ui_.endPanel(p, cy - 10);
+}
+
 float App::tryPanel(float x, float y, float w) {
     auto p = ui_.beginPanel(makeId("try"), x, y, w);
     BackgroundConfig& b = profile().background;
@@ -1183,16 +1210,17 @@ float App::backgroundPage(float x, float y, float w) {
     hotkeyPanel(Tool::Background, x, y, half, minH);
     y = gamePanel(right, y, half, minH) + kGap;
 
-    if ((sameExe(b.exe, "javaw.exe") || sameExe(b.exe, "java.exe")) && b.title.find("Minecraft") != std::string::npos) {
+    if (isJava(b.exe) && b.title.find("Minecraft") != std::string::npos) {
         auto p = ui_.beginPanel(makeId("back.minecraft"), x, y, w);
         float cy = p.cy + heading("Minecraft", p.cx, p.cy, p.cw) + 8;
         y = ui_.endPanel(p, cy + ui_.label(t(Str::backMc), p.cx, cy, p.cw, ui_.theme.ink)) + kGap;
     }
 
     float sh = 0;
-    int mode = ui_.segments(makeId("back.mode"), x, y, w, {t(Str::steps), t(Str::field)}, b.field, &sh);
-    if (mode >= 0) { b.field = mode == 1; listen_ = Listen::None; touched(); }
+    int mode = ui_.segments(makeId("back.mode"), x, y, w, {t(Str::keep), t(Str::steps), t(Str::field)}, b.hold ? 0 : b.field ? 2 : 1, &sh);
+    if (mode >= 0) { b.hold = mode == 0; if (mode) b.field = mode == 2; listen_ = Listen::None; touched(); }
     y += sh + kGap;
+    if (b.hold) return holdPanel(x, y, w);
     if (b.field) return fieldPanel(x, y, w);
 
     minH = std::max(ui_.naturalHeight(makeId("steps")), ui_.naturalHeight(makeId("loop")));

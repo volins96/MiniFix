@@ -257,6 +257,15 @@ static void userTap(WORD scan) {
     userKey(scan, true);
     Sleep(60);
 }
+static void userClick() {
+    for (DWORD f : {MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP}) {
+        INPUT in{};
+        in.type = INPUT_MOUSE;
+        in.mi.dwFlags = f;
+        SendInput(1, &in, sizeof in);
+        Sleep(60);
+    }
+}
 static void userSideButton(bool up) {
     INPUT in{};
     in.type = INPUT_MOUSE;
@@ -578,6 +587,80 @@ int wmain(int argc, wchar_t** argv) {
         Sleep(500);
         CHECK(game.s->keyDown[W] == 2 && other.s->keyDown[W] == 0);
         engine.stop(Tool::Background);
+
+        std::printf("  only holds a button down\n");
+        b.hold = true;
+        b.steps.clear();
+        b.holdKey = {};
+        apply();
+        CHECK(!engine.start(Tool::Background));  // no key chosen
+        b.holdKey = mouseKey(MouseLeft);
+        apply();
+        play();
+        userTap(F6);
+        CHECK(waitFor([&] { return game.s->down[0] == 1; }, 1000));
+        Sleep(2500);
+        CHECK(game.s->down[0] == 1 && game.s->up[0] == 0 && game.s->clickedAt == MAKELPARAM(150, 150));  // without a break
+        CHECK(other.s->down[0] == 0 && GetForegroundWindow() == other.s->window && engine.status(Tool::Background).state == RunState::Running);
+        game.front();
+        CHECK(waitFor([&] { return game.s->down[0] == 2; }, 1000) && game.s->up[0] == 1);
+        Sleep(500);
+        CHECK(game.s->down[0] == 2 && game.s->up[0] == 1);
+        userClick();  // the user lets go of the same button
+        CHECK(waitFor([&] { return game.s->down[0] == 4 && game.s->up[0] == 3; }, 1000));
+        other.front();
+        CHECK(waitFor([&] { return game.s->down[0] == 5 && game.s->up[0] == 4; }, 1000));
+        Sleep(500);
+        CHECK(game.s->down[0] == 5 && game.s->up[0] == 4 && other.s->down[0] == 0);
+        userTap(F6);
+        CHECK(waitFor([&] { return off(Tool::Background) && game.s->up[0] == 5; }, 500));
+        {
+            std::wstring java = std::wstring(temp) + L"javaw.exe";
+            CopyFileW(self, java.c_str(), FALSE);
+            {
+                Target mc(java, L"MiniFixTestCapture", 900);
+                Shared& s = *mc.s;
+                b.exe = "javaw.exe";
+                apply();
+                play();
+                mc.clear();
+                s.playing = 1;
+                auto held = [&](const char* when) {
+                    bool ok = waitFor([&] { return s.down[0] == s.up[0] + 1; }, 1500);
+                    Sleep(700);
+                    const LONG down = s.down[0];
+                    Sleep(700);
+                    ok = ok && s.down[0] == down && s.up[0] == down - 1;
+                    std::printf("    %s: %ld down, %ld up, %ld real, %ld in the menu\n", when, s.down[0], s.up[0], s.real, s.menuClicks);
+                    return ok;
+                };
+                CHECK(engine.start(Tool::Background));
+                CHECK(held("in the back"));
+                for (int i = 0; i < 2; ++i) {
+                    mc.front();
+                    CHECK(held("in front") && s.real > 0);
+                    other.front();
+                    CHECK(held("in the back"));
+                }
+                mc.front();
+                CHECK(held("in front"));
+                userTap(0x12);  // the inventory
+                CHECK(waitFor([&] { return engine.status(Tool::Background).hint == Hint::GameMenu; }, 1000));
+                Sleep(500);
+                CHECK(s.menu == 1 && s.menuClicks == 0 && !isKeyDown(mouseKey(MouseLeft)));
+                userTap(0x12);
+                CHECK(waitFor([&] { return s.menu == 0; }, 1000) && held("the inventory was open") && s.menuClicks == 0);
+                other.front();
+                CHECK(held("in the back"));
+                engine.stop(Tool::Background);
+                CHECK(waitFor([&] { return s.up[0] == s.down[0]; }, 500) && !isKeyDown(mouseKey(MouseLeft)));
+            }
+            Sleep(200);
+            DeleteFileW(java.c_str());
+        }
+        b.exe = gameExe;
+        b.hold = false;
+        apply();
 
         std::printf("  a field of 4 x 3 blocks\n");
         auto copy = [&](const wchar_t* text) {

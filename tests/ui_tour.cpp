@@ -374,6 +374,29 @@ static void backgroundPage(const wchar_t* exe, const std::wstring& settings, con
         quit(process);
     }
 
+    // Only hold: the first of the three ways.
+    s.lang = Lang::Turkish;
+    s.profile().background.exe = "javaw.exe";
+    s.profile().background.hold = true;
+    s.profile().background.holdKey = {};
+    CHECK(writeFile(settings, settingsToText(s)));
+    process = start(exe);
+    click(130, 420);
+    toEnd();
+    shot(L"61-hold-only");
+    quit(process);
+    s.profile().background.holdKey = mouseKey(MouseLeft);
+    for (Lang lang : {Lang::Russian, Lang::Turkish}) {
+        s.lang = lang;
+        CHECK(writeFile(settings, settingsToText(s)));
+        process = start(exe);
+        click(130, 420);
+        toEnd();
+        shot(lang == Lang::Russian ? L"62-hold-russian" : L"63-hold-turkish");
+        quit(process);
+    }
+    s.profile().background.hold = false;
+
     // The field.
     s.profile().background.field = true;
     s.profile().background.exe = "javaw.exe";

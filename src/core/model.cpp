@@ -172,6 +172,8 @@ static Json profileJson(const Profile& p) {
 
     j.set("afk", loopJson(p.afk));
     Json b = loopJson(p.background);
+    b.set("hold", p.background.hold);
+    b.set("holdKey", keyJson(p.background.holdKey));
     b.set("field", p.background.field);
     b.set("work", static_cast<int>(p.background.work));
     b.set("seedSlots", p.background.seedSlots);
@@ -352,6 +354,9 @@ static Profile readProfile(const Json& j) {
     readLoop(j["afk"], p.afk, false);
     const Json& b = j["background"];
     readLoop(b, p.background, true);
+    p.background.hold = b["hold"].asBool(false);
+    p.background.holdKey = key(b["holdKey"]);
+    if (!p.background.holdKey && !p.background.hold) p.background.holdKey = mouseKey(MouseLeft);
     p.background.field = b["field"].asBool(p.background.steps.empty());
     p.background.work = choice(b["work"], FieldWork::Both, FieldWork::Collect);
     p.background.seedSlots = integer(b["seedSlots"], 4, 1, BackgroundConfig::kMaxSeedSlots);

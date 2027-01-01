@@ -3,7 +3,9 @@
 // another one. If the user wants, it pauses while they are in that game.
 #include "../core/field.h"
 #include "../platform/clipboard.h"
+#include "../platform/keys.h"
 #include "../platform/window_input.h"
+#include "../platform/windows_list.h"
 #include "step_loop.h"
 
 #include <iterator>
@@ -148,10 +150,125 @@ private:
     Step first_;  // Wait if there is none
 };
 
-// Works on a field once. After an interruption it goes on where it was.
-class FieldRun final : public BackgroundMacro, private FieldGame {
+// Knows when a menu, the chat or the inventory of Minecraft is open and waits for as long.
+class MinecraftMacro : public BackgroundMacro {
 public:
-    FieldRun(const BackgroundConfig& c, HWND game, FieldProgress& p) : BackgroundMacro(c, game), columns_(c.columns), rows_(c.rows), work_(c.work), seedSlots_(c.seedSlots), progress_(p) {}
+    // `minecraft`: another game may show the mouse while it is played.
+    MinecraftMacro(const BackgroundConfig& c, HWND game, bool minecraft) : BackgroundMacro(c, game), guarded_(minecraft && knowsScreens()) {}
+
+protected:
+    // Keys would go into the chat and clicks into the inventory, so nothing is sent
+    // while one of them is open.
+    bool allowed() override {
+        const bool open = screenOpen();
+        if (!BackgroundMacro::allowed()) return false;
+        if (open) setHint(Hint::GameMenu);
+        return !open;
+    }
+
+    bool closeScreen() {
+        if (!std::exchange(closeIt_, false)) return true;
+        const Key escape = keyboardKey(0x01);
+        if (!wait(0) || !press(escape, 0, 0)) return false;
+        release(escape);
+        return wait(kLeaveMs);
+    }
+
+    virtual void screenOpens(double) {}
+
+    static constexpr double kNever = 1e18;
+
+private:
+    bool screenOpen() {
+        const HWND front = GetForegroundWindow();
+        const double at = now();
+        // The game opens it a moment after the key. These are the usual keys.
+        bool opens = false;
+        static constexpr uint16_t kOpen[] = {0x01, 0x12, 0x14, 0x35};  // Esc, E, T, /
+        for (size_t i = 0; guarded_ && i < std::size(kOpen); ++i) {
+            const bool down = GetAsyncKeyState(static_cast<int>(MapVirtualKeyW(kOpen[i], MAPVK_VSC_TO_VK))) != 0;
+            opens |= down && !openKey_[i];
+            openKey_[i] = down;
+        }
+        if (!front) return screen_;  // a switch is in progress
+        if (front != game_) {
+            // Left open: it has to be closed before the macro can go on. The mouse also shows
+            // for a moment when the game loses the focus.
+            if (screen_ && shownAt_ < at - kShownMs) closeIt_ = true;
+            screen_ = false;
+            shownAt_ = kNever;
+            frontAt_ = kNever;
+            opensUntil_ = 0;
+            return false;
+        }
+        if (frontAt_ == kNever) frontAt_ = at, closeIt_ = false;
+        const bool was = screen_;
+        if (!showsMouse()) {
+            shownAt_ = kNever;
+            frontAt_ = -kNever;  // the game has the mouse
+        } else if (shownAt_ == kNever) {
+            shownAt_ = at;
+        }
+        // Coming to the front, the game needs a moment to take the mouse.
+        screen_ = shownAt_ != kNever && at > frontAt_ + kTakesMouseMs;
+        if (opens) opensUntil_ = at + kShownMs;
+        if (at < opensUntil_) screen_ = true;
+        if (screen_ && !was) screenOpens(at);
+        return screen_;
+    }
+
+    static constexpr double kShownMs = 150;      // the mouse shows for so long: something is open
+    static constexpr double kTakesMouseMs = 250;
+
+    const bool guarded_;
+    bool screen_ = false, closeIt_ = false;  // a menu, the chat or the inventory is open; it was open when the user left
+    bool openKey_[4] = {};
+    double shownAt_ = kNever, frontAt_ = kNever, opensUntil_ = 0;
+};
+
+// Keeps one button or key down until the user stops it.
+class HoldRun final : public MinecraftMacro {
+public:
+    HoldRun(const BackgroundConfig& c, HWND game) : MinecraftMacro(c, game, isJava(c.exe)), key_(c.holdKey) {}
+    ~HoldRun() override { stop(); }
+
+private:
+    bool step() override {
+        if (!settled() || !closeScreen()) return true;
+        while (key_.type == Key::Mouse && mouseWay() == WindowInput::Way::Unsure)
+            if (!wait(kLookMs)) return true;
+        if (!wait(0) || !press(key_, 0.5, 0.5)) return true;
+        const WindowInput::Way way = mouseWay();
+        const bool front = inFront(GetForegroundWindow());
+        for (bool down = false;;) {
+            if (!wait(kLookMs)) return true;
+            const HWND w = GetForegroundWindow();
+            if (!w) continue;  // a switch is in progress
+            // A game lets go of everything when the user comes or leaves.
+            if (inFront(w) != front || mouseWay() != way) {
+                release(key_);
+                wait(kLeaveMs);
+                return true;
+            }
+            // The user pressed the same button in the game, and letting go of it counts for both.
+            const bool was = down;
+            down = front && isKeyDown(key_);
+            if (was && !down) {
+                release(key_);
+                wait(kAgainMs);
+                return true;
+            }
+        }
+    }
+
+    static constexpr double kLookMs = 10, kAgainMs = 60;
+    const Key key_;
+};
+
+// Works on a field once. After an interruption it goes on where it was.
+class FieldRun final : public MinecraftMacro, private FieldGame {
+public:
+    FieldRun(const BackgroundConfig& c, HWND game, FieldProgress& p) : MinecraftMacro(c, game, true), columns_(c.columns), rows_(c.rows), work_(c.work), seedSlots_(c.seedSlots), progress_(p) {}
     ~FieldRun() override { stop(); }
 
 private:
@@ -199,61 +316,7 @@ private:
     }
 
     Hint quietHint() const override { return waitingFor_; }
-
-    // Keys would go into the chat and clicks into the inventory, so nothing is sent
-    // while one of them is open.
-    bool allowed() override {
-        const bool open = screenOpen();
-        if (!BackgroundMacro::allowed()) return false;
-        if (open) setHint(Hint::GameMenu);
-        return !open;
-    }
-
-    bool screenOpen() {
-        const HWND front = GetForegroundWindow();
-        const double at = now();
-        // The game opens it a moment after the key. These are the usual keys.
-        bool opens = false;
-        static constexpr uint16_t kOpen[] = {0x01, 0x12, 0x14, 0x35};  // Esc, E, T, /
-        for (size_t i = 0; knowsScreens() && i < std::size(kOpen); ++i) {
-            const bool down = GetAsyncKeyState(static_cast<int>(MapVirtualKeyW(kOpen[i], MAPVK_VSC_TO_VK))) != 0;
-            opens |= down && !openKey_[i];
-            openKey_[i] = down;
-        }
-        if (!front) return screen_;  // a switch is in progress
-        if (front != game_) {
-            // Left open: it has to be closed before the field can go on. The mouse also shows
-            // for a moment when the game loses the focus.
-            if (screen_ && shownAt_ < at - kShownMs) closeIt_ = true;
-            screen_ = false;
-            shownAt_ = kNever;
-            frontAt_ = kNever;
-            opensUntil_ = 0;
-            return false;
-        }
-        if (frontAt_ == kNever) frontAt_ = at, closeIt_ = false;
-        const bool was = screen_;
-        if (!showsMouse()) {
-            shownAt_ = kNever;
-            frontAt_ = -kNever;  // the game has the mouse
-        } else if (shownAt_ == kNever) {
-            shownAt_ = at;
-        }
-        // Coming to the front, the game needs a moment to take the mouse.
-        screen_ = shownAt_ != kNever && at > frontAt_ + kTakesMouseMs;
-        if (opens) opensUntil_ = at + kShownMs;
-        if (at < opensUntil_) screen_ = true;
-        if (screen_ && !was) doubt_ = std::min(doubt_, at - kDoubtMs);
-        return screen_;
-    }
-
-    bool closeScreen() {
-        if (!std::exchange(closeIt_, false)) return true;
-        const Key escape = keyboardKey(0x01);
-        if (!key(escape, true)) return false;
-        release(escape);
-        return wait(kLeaveMs);
-    }
+    void screenOpens(double at) override { doubt_ = std::min(doubt_, at - kDoubtMs); }
 
     double now() override { return Runner::now(); }
     bool waitUntil(double ms) override {
@@ -364,13 +427,10 @@ private:
     }
 
     static constexpr double kTellMs = 8000;
-    static constexpr double kNever = 1e18;
     static constexpr double kDoubtMs = 150;  // a game that is busy with the switch takes this long to read a click
     static constexpr int kMostEscapes = 4;
     static constexpr double kLookMs = 10;  // a window can be in front for a moment only
     static constexpr double kFieldPauseMs = 500;
-    static constexpr double kShownMs = 150;      // the mouse shows for so long: something is open
-    static constexpr double kTakesMouseMs = 250;
 
     const int columns_, rows_;
     const FieldWork work_;
@@ -384,10 +444,7 @@ private:
     bool front_ = false;
     double switchedAt_ = -kNever;
     int unsure_ = 0;
-    bool screen_ = false, closeIt_ = false;  // a menu, the chat or the inventory is open; it was open when the user left
-    bool openKey_[4] = {};
     bool again_ = false;
-    double shownAt_ = kNever, frontAt_ = kNever, opensUntil_ = 0;
     int lastNext_ = -1, escapes_ = 0;
     bool told_ = false;  // the user has been told that the field cannot go on
     double troubleSince_ = 0;
@@ -396,6 +453,7 @@ private:
 }  // namespace
 
 std::unique_ptr<Runner> makeBackgroundMacro(const BackgroundConfig& c, HWND game, bool trial, FieldProgress& progress) {
+    if (c.hold) return std::make_unique<HoldRun>(c, game);
     if (c.field) return std::make_unique<FieldRun>(c, game, progress);
     if (trial) return std::make_unique<BackgroundTrial>(c, game);
     return std::make_unique<BackgroundMacro>(c, game);

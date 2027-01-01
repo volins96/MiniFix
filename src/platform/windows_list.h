@@ -36,5 +36,6 @@ bool blocksInput(HWND window);
 bool coversScreen(HWND window);
 
 bool sameExe(const std::string& a, const std::string& b);
+inline bool isJava(const std::string& exe) { return sameExe(exe, "javaw.exe") || sameExe(exe, "java.exe"); }
 
 }  // namespace mf

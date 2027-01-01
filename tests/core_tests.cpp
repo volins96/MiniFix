@@ -48,6 +48,8 @@ static void settings() {
     p.background.exe = "clicker.exe";
     p.background.title = "Clicker";
     p.background.tried = BackgroundConfig::Worked;
+    p.background.hold = true;
+    p.background.holdKey = mouseKey(MouseRight);
     p.background.field = true;
     p.background.work = FieldWork::Collect;
     p.background.seedSlots = 7;
@@ -59,6 +61,7 @@ static void settings() {
     Settings r;
     CHECK(settingsFromText(text, r));
     CHECK(settingsToText(r) == text && r.profile().background.firstAction()->after == 1.5 && r.profile().background.loopSeconds() == 4);
+    CHECK(r.profile().background.hold && r.profile().background.holdKey == mouseKey(MouseRight) && !r.profile().background.onField());
     CHECK(r.profile().background.firstAction()->x == 0.25 && r.profile().background.firstAction()->y == 0.75 && r.profile().afk.steps[1].x == -1);
     CHECK(r.profile().name == p.name && r.profile().mouse.manualCps == 33.5);
     CHECK(r.profile().keyboard.current().hotkey == keyboardKey(kScanPause));
@@ -99,7 +102,7 @@ static void sharedFiles() {
     CHECK(r.background.steps.size() == 1 && r.background.steps[0].x == 1 && r.background.steps[0].after == 0 && r.background.tried == BackgroundConfig::Untried);  // no click without a place, no moves
     CHECK(!r.background.field && r.background.columns == 32 && r.background.rows == 1 && !r.background.waitInFront && r.background.work == FieldWork::Both);
     Profile fresh;
-    CHECK(profileFromText("{\"minifix\":\"profile\",\"profile\":{}}", fresh) && fresh.background.field && fresh.background.work == FieldWork::Both);
+    CHECK(profileFromText("{\"minifix\":\"profile\",\"profile\":{}}", fresh) && fresh.background.onField() && fresh.background.holdKey == mouseKey(MouseLeft) && fresh.background.work == FieldWork::Both);
     CHECK(r.keyboard.macros.size() == 2 && r.keyboard.macros[0].id != r.keyboard.macros[1].id);
     CHECK(r.keyboard.macros[0].actions.size() == 1 && r.keyboard.macros[0].actions[0].delay == 0);
 
