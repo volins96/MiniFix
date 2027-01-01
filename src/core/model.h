@@ -128,7 +128,11 @@ struct BackgroundConfig : AfkConfig {
     }
     const Step* firstAction() const;  // the first click or key
 
+    bool hold = false;  // only keep one button or key down; comes before `field`
+    Key holdKey = mouseKey(MouseLeft);
     bool field = true;  // work on a field instead of repeating the steps
+    bool onField() const { return field && !hold; }
+    bool onSteps() const { return !field && !hold; }
     FieldWork work = FieldWork::Both;
     int seedSlots = 4;  // slots with seeds, from the first one on
     int columns = 9, rows = 9;

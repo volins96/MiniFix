@@ -7,6 +7,11 @@
 
 namespace mf {
 
+constexpr double kMoveEveryMs = 10;
+constexpr int kMovePixels = 3;
+inline int moveX(Direction d) { return d == Direction::Left ? -kMovePixels : d == Direction::Right ? kMovePixels : 0; }
+inline int moveY(Direction d) { return d == Direction::Up ? -kMovePixels : d == Direction::Down ? kMovePixels : 0; }
+
 class StepLoop : public Runner {
 public:
     StepLoop(const AfkConfig& c, const WindowLock& lock) : Runner(lock), c_(c) {}

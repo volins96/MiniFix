@@ -12,6 +12,9 @@ namespace mf {
 // Marks the program's own input so that a macro can never trigger a shortcut.
 constexpr ULONG_PTR kOwnInputTag = 0x4D694669;
 
+// One press or release. False when Windows refuses it.
+bool sendInput(Key key, bool up);
+
 class Output {
 public:
     ~Output() { releaseAll(); }

@@ -310,7 +310,8 @@ void App::unlock() {
 std::string App::backgroundProblem() const {
     const BackgroundConfig& b = background();
     if (b.exe.empty()) return t(Str::backNone);
-    if (!b.field && !b.firstAction()) return t(Str::backNoSteps);
+    if (b.hold && !b.holdKey) return t(Str::keepNoKey);
+    if (b.onSteps() && !b.firstAction()) return t(Str::backNoSteps);
     GameWindow g = findGame(b.exe, b.title, chosenGame());
     if (g.several) return fill(t(Str::backSeveral), b.exe);
     if (!g.window) return fill(t(Str::backMissing), b.exe);
@@ -944,6 +945,7 @@ void App::capture(Key key) {
         touched();
     }
     listen_ = Listen::None;
+    if (target == Listen::Hold) profile().background.holdKey = key, touched();
     if (target == Listen::Insert) insert_.key = key;
     if (target == Listen::Edit) edit_.key = key;
     if (target == Listen::Step) (page_ == Page::Background ? newBackStep_ : newStep_).key = key;

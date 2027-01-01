@@ -5,7 +5,7 @@
 
 namespace mf {
 
-static void send(Key key, bool up) {
+bool sendInput(Key key, bool up) {
     INPUT in{};
     if (key.type == Key::Mouse) {
         uint16_t button = key.code;
@@ -33,20 +33,20 @@ static void send(Key key, bool up) {
             in.ki.dwFlags |= KEYEVENTF_SCANCODE | (key.code >> 8 == 0xE0 ? KEYEVENTF_EXTENDEDKEY : 0);
         }
     } else {
-        return;
+        return false;
     }
-    SendInput(1, &in, sizeof in);
+    return SendInput(1, &in, sizeof in) == 1;
 }
 
 void Output::press(Key key) {
     if (std::find(held_.begin(), held_.end(), key) == held_.end()) held_.push_back(key);
-    send(key, false);
+    sendInput(key, false);
 }
 
 void Output::release(Key key) {
     auto it = std::find(held_.begin(), held_.end(), key);
     if (it != held_.end()) held_.erase(it);
-    send(key, true);
+    sendInput(key, true);
 }
 
 void Output::moveMouse(int dx, int dy) {
@@ -63,7 +63,7 @@ void Output::releaseAll() {
     while (!held_.empty()) {
         Key k = held_.back();
         held_.pop_back();
-        send(k, true);
+        sendInput(k, true);
     }
 }
 

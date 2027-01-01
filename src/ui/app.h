@@ -17,7 +17,7 @@ public:
 
 private:
     enum class Page { Mouse, Keyboard, AntiAfk, Background, Profiles, Settings, Devices };
-    enum class Listen { None, Hotkey, Panic, Insert, Edit, Step };
+    enum class Listen { None, Hotkey, Panic, Insert, Edit, Step, Hold };
     enum class Dialog { None, Risk, Windows, Name, Delete };
     enum class Job { NewProfile, RenameProfile, DeleteProfile, NewMacro, RenameMacro, DeleteMacro };
 
@@ -104,6 +104,8 @@ private:
     float loopPanel(AfkConfig& f, float x, float y, float w, float minH);
     float gamePanel(float x, float y, float w, float minH);
     float fieldPanel(float x, float y, float w);
+    float holdPanel(float x, float y, float w);
+    uint16_t mousePicker(const char* id, uint16_t selected, float x, float y, float w);
     float tryPanel(float x, float y, float w);
     float hotkeyPanel(Tool tool, float x, float y, float w, float minH);
     float lockPanel(float x, float y, float w, float minH);

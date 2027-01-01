@@ -48,6 +48,8 @@ static void settings() {
     p.background.exe = "clicker.exe";
     p.background.title = "Clicker";
     p.background.tried = BackgroundConfig::Worked;
+    p.background.hold = true;
+    p.background.holdKey = mouseKey(MouseRight);
     p.background.field = true;
     p.background.work = FieldWork::Collect;
     p.background.seedSlots = 7;
@@ -59,6 +61,7 @@ static void settings() {
     Settings r;
     CHECK(settingsFromText(text, r));
     CHECK(settingsToText(r) == text && r.profile().background.firstAction()->after == 1.5 && r.profile().background.loopSeconds() == 4);
+    CHECK(r.profile().background.hold && r.profile().background.holdKey == mouseKey(MouseRight) && !r.profile().background.onField());
     CHECK(r.profile().background.firstAction()->x == 0.25 && r.profile().background.firstAction()->y == 0.75 && r.profile().afk.steps[1].x == -1);
     CHECK(r.profile().name == p.name && r.profile().mouse.manualCps == 33.5);
     CHECK(r.profile().keyboard.current().hotkey == keyboardKey(kScanPause));
@@ -96,10 +99,10 @@ static void sharedFiles() {
     CHECK(r.mouse.autoCps == 100 && r.mouse.manualCps == kMinCps && r.mouse.button <= MouseMiddle && r.mouse.duty == 99);
     CHECK(!r.mouse.hotkey);  // the left button as a shortcut would lock the user out
     CHECK(r.afk.steps.size() == 1 && r.afk.steps[0].seconds == 0.1 && r.afk.count == 1);
-    CHECK(r.background.steps.size() == 1 && r.background.steps[0].x == 1 && r.background.steps[0].after == 0 && r.background.tried == BackgroundConfig::Untried);  // no click without a place, no moves
+    CHECK(r.background.steps.size() == 2 && r.background.steps[1].type == StepType::Move && r.background.steps[0].x == 1 && r.background.steps[0].after == 0 && r.background.tried == BackgroundConfig::Untried);  // no click without a place
     CHECK(!r.background.field && r.background.columns == 32 && r.background.rows == 1 && !r.background.waitInFront && r.background.work == FieldWork::Both);
     Profile fresh;
-    CHECK(profileFromText("{\"minifix\":\"profile\",\"profile\":{}}", fresh) && fresh.background.field && fresh.background.work == FieldWork::Both);
+    CHECK(profileFromText("{\"minifix\":\"profile\",\"profile\":{}}", fresh) && fresh.background.onField() && fresh.background.holdKey == mouseKey(MouseLeft) && fresh.background.work == FieldWork::Both);
     CHECK(r.keyboard.macros.size() == 2 && r.keyboard.macros[0].id != r.keyboard.macros[1].id);
     CHECK(r.keyboard.macros[0].actions.size() == 1 && r.keyboard.macros[0].actions[0].delay == 0);
 
@@ -139,8 +142,10 @@ static void speeds() {
 class TestField : public FieldGame {
 public:
     double frame = 5, phase = 0;    // ms
-    double x = 0.5, z = 0.5, yaw = 180, pitch = 90, speed = 1;
-    double shoveAt = 1e18, breakAt = 1e18, leaveAt = 1e18, freezeAt = 1e18, hitchAt = 1e18, hitch = 0;
+    double x = 0.5, y = 64.94, z = 0.5, yaw = 180, pitch = 90, speed = 1;
+    double jumpAt = 1e18, shoveAt = 1e18, breakAt = 1e18, leaveAt = 1e18, freezeAt = 1e18, hitchAt = 1e18, hitch = 0;
+    double deaf = 0, deafFrom = 1e18;  // clicks do not arrive for so long before the user leaves
+    double leaveEvery = 0;                 // the user changes windows again and again
     int seedSlots = 4, used = 0;
     std::vector<std::pair<double, double>> things;  // on the ground
     int clicks = 0, others = 0;  // left clicks, and every other button and slot
@@ -156,23 +161,26 @@ public:
         while (time_ < ms) {
             double next = std::min(ms, nextFrame_);
             time_ = next;
-            if (time_ >= breakAt) { breakAt = 1e18; w_ = s_ = a_ = d_ = false; queue_.clear(); return false; }
-            if (time_ >= leaveAt) { leaveAt = 1e18; leftAt = under(); lost_ = tells ? menu ? Lost::Menu : Lost::Left : Lost::No; if (menu) freezeAt = time_; w_ = s_ = a_ = d_ = false; }  // the user goes to another window
+            if (time_ >= breakAt) { breakAt = 1e18; if (deaf) doubt_ = time_ - deaf; w_ = s_ = a_ = d_ = false; queue_.clear(); return false; }
+            if (time_ >= leaveAt) { leaveAt = 1e18; leftAt = under(); if (deaf) { doubt_ = time_ - deaf; std::erase_if(queue_, [](const auto& e) { return e.first.type == Key::Mouse; }); } lost_ = tells ? menu ? Lost::Menu : Lost::Left : Lost::No; if (menu) freezeAt = time_; w_ = s_ = a_ = d_ = false; }  // the user goes to another window
+            if (leaveEvery > 0 && time_ >= nextLeave_) { nextLeave_ += leaveEvery; lost_ = Lost::Left; doubt_ = std::min(doubt_, time_ - 150); w_ = s_ = a_ = d_ = false; }
             if (time_ >= nextFrame_) doFrame();
+            if (time_ > 600000) return false;
         }
         return true;
     }
-    bool key(Key k, bool down) override { queue_.push_back({k, down}); return true; }
+    bool key(Key k, bool down) override { if (deaf && k.type == Key::Mouse && time_ >= deafFrom && time_ < deafFrom + deaf) return true; queue_.push_back({k, down}); return true; }
     bool place(FieldPlace& p, bool& known) override {
         ++looks;
         if (!waitUntil(nextFrame_ + 5)) return false;
         known = copies;
         char text[160];
-        std::snprintf(text, sizeof text, "/execute in minecraft:overworld run tp @s %.2f %.2f %.2f %.2f %.2f", x, 64.94, z, yaw, pitch);
+        std::snprintf(text, sizeof text, "/execute in minecraft:overworld run tp @s %.2f %.2f %.2f %.2f %.2f", x, y, z, yaw, pitch);
         CHECK(parsePlace(text, p));
         return true;
     }
     Lost lostKeys() override { return std::exchange(lost_, Lost::No); }
+    double doubtSince() override { return std::exchange(doubt_, 1e18); }
     void progress(int n) override { shown = n; }
 
     int wrong() {
@@ -237,15 +245,17 @@ private:
             x = std::clamp(x, 0.3, columns - 0.3);
             z = std::clamp(z, 1.3 - rows, 0.7);
         }
+        if (time_ >= jumpAt) { jumpAt = 1e18; x += 200; }
         if (time_ >= shoveAt) { shoveAt = 1e18; x += 0.8; z -= 0.7; }
         vx_ = std::fabs(vx_ * 0.546) < 0.003 ? 0 : vx_ * 0.546;
         vz_ = std::fabs(vz_ * 0.546) < 0.003 ? 0 : vz_ * 0.546;
     }
 
-    double time_ = 0, nextFrame_ = 1, vx_ = 0, vz_ = 0;
+    double time_ = 0, nextLeave_ = 500, nextFrame_ = 1, vx_ = 0, vz_ = 0;
     long long ticks_ = 0, forwardAt_ = -100;
     int lefts_ = 0, rights_ = 0, clicks_ = 0;
     Lost lost_ = Lost::No;
+    double doubt_ = 1e18;
     unsigned dice_ = 7;
     bool w_ = false, s_ = false, a_ = false, d_ = false, wasW_ = false;
     std::vector<std::pair<Key, bool>> queue_;
@@ -386,6 +396,44 @@ static void fields() {
 
     std::printf("  going to another window costs %.2f s, %.2f s at most\n", sum / times, longest);
 
+    // The last clicks before that got lost, or those before the user stops the field.
+    for (bool stopped : {false, true})
+        for (FieldWork work : {FieldWork::Both, FieldWork::Harvest})
+            for (double at = 2600; at < 60000; at += 770) {
+                TestField g(16, 16);
+                g.deaf = 150;
+                g.deafFrom = at - g.deaf;
+                (stopped ? g.breakAt : g.leaveAt) = at;
+                FieldProgress p;
+                FieldEnd end = workField(g, 16, 16, p, work);
+                if (end == FieldEnd::Interrupted) {
+                    g.waitUntil(g.now() + 500);
+                    end = workField(g, 16, 16, p, work);
+                }
+                CHECK(end == FieldEnd::Done);
+                g.wrong();
+                for (size_t i = 0; i < g.cut.size(); ++i) CHECK(g.cut[i] && (work == FieldWork::Harvest || (g.sown[i] && g.crop[i])));
+            }
+
+    // Another window about every second: slow, but the field has to go on.
+    double slowest = 0;
+    for (double every : {800., 850., 900., 950., 1000., 1050., 1100., 1300., 1500., 2000.})
+        for (auto [c, r] : {std::pair{4, 3}, {9, 9}, {1, 12}})
+            for (double frame : {7.0, 16.7})
+                for (double phase = 0; phase < 50; phase += 11.3) {
+                    TestField g(c, r);
+                    g.frame = frame;
+                    g.phase = phase;
+                    g.leaveEvery = every;
+                    FieldProgress p;
+                    CHECK(workField(g, c, r, p) == FieldEnd::Done);
+                    slowest = std::max(slowest, g.now() / 1000 / (c * r));
+                    g.leaveEvery = 0;
+                    CHECK(!g.wrong());
+                }
+    std::printf("  with a new window every second a block takes %.2f s at most\n", slowest);
+    CHECK(slowest < 2);
+
     // The user opens a menu with Esc: no clicks in it, and later the field goes on.
     for (double at = 5000; at < 60000; at += 1330) {
         TestField g(16, 16);
@@ -446,6 +494,30 @@ static void fields() {
         g.x = g.z = 0.5;
         CHECK(workField(g, 9, 9, p) == FieldEnd::Stuck);
     }
+    // Teleported while it works: no clicks there, and it goes on when the player is back.
+    for (double x : {60.5, 0.5})
+        for (double at = 2600; at < 20000; at += 1330) {
+            TestField g(9, 9);
+            g.breakAt = at;
+            FieldProgress p;
+            CHECK(workField(g, 9, 9, p) == FieldEnd::Interrupted);
+            g.waitUntil(g.now() + 500);
+            const double wasX = g.x;
+            (x > 1 ? g.x : g.y) += 60;
+            const int next = p.next, clicks = g.clicks;
+            for (int i = 0; i < 3; ++i) CHECK(workField(g, 9, 9, p, FieldWork::Both, 4, true) == FieldEnd::Outside && p.next == next);
+            CHECK(g.clicks == clicks);
+            g.x = wasX;
+            g.y = 64.94;
+            CHECK(workField(g, 9, 9, p, FieldWork::Both, 4, true) == FieldEnd::Done && !g.wrong());
+        }
+    {
+        TestField g(9, 9);
+        g.jumpAt = 9000;
+        FieldProgress p;
+        CHECK(workField(g, 9, 9, p) == FieldEnd::Outside && p.next > 9);
+    }
+
     FieldPlace place;
     CHECK(!parsePlace("", place) && !parsePlace("/execute in x run tp @s 1 2", place) && !parsePlace("tp @s 1 2 3 4 5", place));
     CHECK(fieldSlots(8, 8, 4) == 1 && fieldSlots(9, 9, 4) == 2 && fieldSlots(9, 9, 1) == 1 && fieldSlots(32, 32, 4) == 4 && fieldSlots(32, 32, 9) == 9);

@@ -128,12 +128,14 @@ std::vector<OpenWindow> listOpenWindows() {
     return out;
 }
 
-GameWindow findGame(const std::string& exe, const std::string& title, HWND chosen) {
+GameWindow findGame(const std::string& exe, const std::string& title, HWND chosen) { return findGame(listOpenWindows(), exe, title, chosen); }
+
+GameWindow findGame(const std::vector<OpenWindow>& open, const std::string& exe, const std::string& title, HWND chosen) {
     if (exe.empty()) return {};
     if (IsWindow(chosen) && sameExe(exeOfWindow(chosen), exe)) return {chosen, false};
     HWND any = nullptr, titled = nullptr;
     int fits = 0, titles = 0;
-    for (const OpenWindow& w : listOpenWindows()) {
+    for (const OpenWindow& w : open) {
         if (!sameExe(w.exe, exe)) continue;
         any = w.window;
         ++fits;

@@ -23,12 +23,17 @@ struct Shared {
     LONG keyDown[256], keyUp[256];  // by scan code
     LONG order[64], orderCount;
     LONG moves, activations;
-    LPARAM clickedAt;
+    LPARAM clickedAt, movedTo;
     LONGLONG clickTime[4096];
     LONG clickTimes;
     // A little Minecraft with a field of 4 x 3 blocks, north and east of 0, 1.
-    LONG playing, menu, menuClicks, cut[12], sown[12];
+    LONG playing, menu, menuClicks, chat, typed, cut[12], sown[12];
     double x, z, yaw;
+    // As Minecraft since 26.3: in front it holds the mouse and reads only the device.
+    LONG turned;   // the view, by the raw moves
+    LONG pressed;  // the left button is down for the game
+    LONG arrow;  // the mouse looks visible all the time, as over a remote connection
+    LONG captures, captured, real, missed;
 };
 
 static Shared* g_shared;
@@ -36,6 +41,7 @@ constexpr UINT kToFront = WM_APP + 1;
 
 static std::atomic<int> g_lefts{0}, g_rights{0};
 static std::atomic<bool> g_held[256];
+static int g_opens = 0;
 
 static void copyPlace(HWND w) {
     wchar_t text[160];
@@ -88,8 +94,52 @@ static void playMinecraft() {
     }
 }
 
+static void capture(HWND w, bool on) {
+    RAWINPUTDEVICE d{1, 2, static_cast<DWORD>(on ? 0 : RIDEV_REMOVE), on ? w : nullptr};
+    RegisterRawInputDevices(&d, 1, sizeof d);
+    if (on) {
+        RECT r{};
+        GetWindowRect(w, &r);
+        ClipCursor(&r);
+    } else if (g_shared->captured) {
+        ClipCursor(nullptr);
+    }
+    g_shared->captured = on;
+    SetCursor(on && !g_shared->arrow ? nullptr : LoadCursorW(nullptr, IDC_ARROW));
+}
+
 static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     Shared& s = *g_shared;
+    if (s.captures) {
+        if (m == WM_SETFOCUS) SetTimer(w, 1, 60, nullptr);  // a frame or two later
+        if (m == WM_TIMER && wp == 1) return KillTimer(w, 1), capture(w, GetForegroundWindow() == w && !s.menu), 0;
+        if (m == WM_TIMER && wp == 2) {  // the chat or the inventory
+            KillTimer(w, 2);
+            if (!s.menu) s.menu = 1, s.chat = g_opens == 0x14, capture(w, false);
+            else if (!s.chat) s.menu = 0, capture(w, GetForegroundWindow() == w);
+            return 0;
+        }
+        if (m == WM_KEYDOWN && s.playing && !(lp >> 30 & 1)) {
+            const int key = static_cast<int>(lp >> 16 & 0xFF);
+            // Not Esc, nor the F24 without a scan code from kToFront.
+            if (s.menu && key > 1 && !(key == 0x12 && !s.chat)) ++s.typed;
+            else if (key == 0x14 || key == 0x12) g_opens = key, SetTimer(w, 2, 50, nullptr);  // with the next tick
+        }
+        if (m == WM_KILLFOCUS) capture(w, false);
+        if (m == WM_SETCURSOR && s.captured) return SetCursor(s.arrow ? LoadCursorW(nullptr, IDC_ARROW) : nullptr), TRUE;
+        if (m == WM_INPUT && s.captured) {
+            RAWINPUT raw{};
+            UINT size = sizeof raw;
+            GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER));
+            const USHORT f = raw.data.mouse.usButtonFlags;
+            s.turned += raw.data.mouse.lLastX;
+            if (f & RI_MOUSE_LEFT_BUTTON_DOWN) ++g_lefts, ++s.down[0], ++s.real, s.pressed = 1;
+            if (f & RI_MOUSE_LEFT_BUTTON_UP) ++s.up[0], s.pressed = 0;
+            if (f & RI_MOUSE_RIGHT_BUTTON_DOWN) ++g_rights, ++s.down[1], ++s.real;
+            if (f & RI_MOUSE_RIGHT_BUTTON_UP) ++s.up[1];
+        }
+        if (s.captured && m >= WM_LBUTTONDOWN && m <= WM_MBUTTONDBLCLK) return s.missed += !(GetMessageExtraInfo() == kOwnInputTag), 0;
+    }
     int scan = static_cast<int>(lp >> 16 & 0xFF);
     switch (m) {
         case WM_LBUTTONDOWN: {
@@ -98,27 +148,33 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             QueryPerformanceCounter(&t);
             if (s.clickTimes < 4096) s.clickTime[s.clickTimes++] = t.QuadPart;
             ++s.down[0];
+            s.pressed = 1;
             s.clickedAt = lp;
             return 0;
         }
-        case WM_LBUTTONUP: ++s.up[0]; return 0;
+        case WM_LBUTTONUP: ++s.up[0]; s.pressed = 0; return 0;
         case WM_RBUTTONDOWN: ++g_rights; ++s.down[1]; return 0;
         case WM_RBUTTONUP: ++s.up[1]; return 0;
         case WM_MBUTTONDOWN: ++s.down[2]; return 0;
         case WM_MBUTTONUP: ++s.up[2]; return 0;
-        case WM_MOUSEMOVE: ++s.moves; return 0;
+        case WM_MOUSEMOVE: ++s.moves; s.movedTo = lp; return 0;
         case WM_ACTIVATE: s.activations += LOWORD(wp) != WA_INACTIVE; break;
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
             if (!(lp >> 30 & 1)) {
                 ++s.keyDown[scan];
                 g_held[scan] = true;
-                if (scan == 1 && s.playing) s.menu = !s.menu;  // Esc
+                if (scan == 1 && s.playing) {  // Esc
+                    s.menu = !s.menu;
+                    s.chat = 0;
+                    if (s.captures) capture(w, !s.menu && GetForegroundWindow() == w);
+                }
                 if (scan == 0x2E && g_held[0x3D] && s.playing) copyPlace(w);
                 if (s.orderCount < 64) s.order[s.orderCount++] = scan;
             }
             return 0;
         case WM_KILLFOCUS:  // as Minecraft does
+            s.pressed = 0;
             for (auto& held : g_held) held = false;
             return 0;
         case WM_KEYUP:
@@ -151,7 +207,8 @@ static int runTarget(const wchar_t* name, int x) {
     WNDCLASSW wc{};
     wc.lpfnWndProc = targetProc;
     wc.hInstance = GetModuleHandleW(nullptr);
-    wc.lpszClassName = L"MiniFixTestTarget";
+    g_shared->captures = !lstrcmpW(name, L"MiniFixTestCapture");
+    wc.lpszClassName = g_shared->captures ? L"SDL_app" : L"MiniFixTestTarget";
     RegisterClassW(&wc);
     g_shared->window = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, name, WS_POPUP | WS_VISIBLE, x, 100, 300, 300, nullptr, nullptr, wc.hInstance, nullptr);
     std::thread(playMinecraft).detach();
@@ -182,9 +239,12 @@ struct Target {
         Sleep(60);
     }
     void clear() {
-        HWND w = s->window;
+        const HWND w = s->window;
+        const LONG captures = s->captures, captured = s->captured;
         ZeroMemory(s, sizeof *s);
         s->window = w;
+        s->captures = captures;
+        s->captured = captured;
     }
 };
 
@@ -201,6 +261,15 @@ static void userTap(WORD scan) {
     Sleep(30);
     userKey(scan, true);
     Sleep(60);
+}
+static void userClick() {
+    for (DWORD f : {MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP}) {
+        INPUT in{};
+        in.type = INPUT_MOUSE;
+        in.mi.dwFlags = f;
+        SendInput(1, &in, sizeof in);
+        Sleep(60);
+    }
 }
 static void userSideButton(bool up) {
     INPUT in{};
@@ -524,6 +593,116 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(game.s->keyDown[W] == 2 && other.s->keyDown[W] == 0);
         engine.stop(Tool::Background);
 
+        std::printf("  moves the mouse in the back\n");
+        b.steps = {{StepType::Move, {}, Direction::Right, 0.5}, {StepType::Move, {}, Direction::Up, 0.2}};
+        b.loop = LoopMode::Count;
+        b.count = 1;
+        apply();
+        play();
+        GetCursorPos(&from);
+        CHECK(engine.start(Tool::Background));
+        CHECK(waitFor([&] { return off(Tool::Background); }, 3000));
+        Sleep(50);
+        GetCursorPos(&to);
+        std::printf("    %ld moves to %d,%d\n", game.s->moves, LOWORD(game.s->movedTo), HIWORD(game.s->movedTo));
+        CHECK(game.s->moves == 70 && std::abs(LOWORD(game.s->movedTo) - 299) <= 1 && std::abs(HIWORD(game.s->movedTo) - 90) <= 1);
+        CHECK(other.s->moves == 0 && from.x == to.x && from.y == to.y);
+        b.loop = LoopMode::Unlimited;
+
+        std::printf("  only holds a button down\n");
+        b.hold = true;
+        b.steps.clear();
+        b.holdKey = {};
+        apply();
+        CHECK(!engine.start(Tool::Background));  // no key chosen
+        b.holdKey = mouseKey(MouseLeft);
+        apply();
+        play();
+        userTap(F6);
+        CHECK(waitFor([&] { return game.s->down[0] == 1; }, 1000));
+        Sleep(2500);
+        CHECK(game.s->down[0] == 1 && game.s->up[0] == 0 && game.s->clickedAt == MAKELPARAM(150, 150));  // without a break
+        CHECK(other.s->down[0] == 0 && GetForegroundWindow() == other.s->window && engine.status(Tool::Background).state == RunState::Running);
+        game.front();
+        CHECK(waitFor([&] { return game.s->down[0] == 2; }, 1000) && game.s->up[0] == 1);
+        Sleep(500);
+        CHECK(game.s->down[0] == 2 && game.s->up[0] == 1);
+        userClick();  // the user lets go of the same button
+        CHECK(waitFor([&] { return game.s->down[0] == 4 && game.s->up[0] == 3; }, 1000));
+        other.front();
+        CHECK(waitFor([&] { return game.s->down[0] == 5 && game.s->up[0] == 4; }, 1000));
+        Sleep(500);
+        CHECK(game.s->down[0] == 5 && game.s->up[0] == 4 && other.s->down[0] == 0);
+        userTap(F6);
+        CHECK(waitFor([&] { return off(Tool::Background) && game.s->up[0] == 5; }, 500));
+        {
+            std::wstring java = std::wstring(temp) + L"javaw.exe";
+            CopyFileW(self, java.c_str(), FALSE);
+            {
+                Target mc(java, L"MiniFixTestCapture", 900);
+                Shared& s = *mc.s;
+                b.exe = "javaw.exe";
+                apply();
+                play();
+                mc.clear();
+                s.playing = 1;
+                auto held = [&](const char* when) {
+                    bool ok = waitFor([&] { return s.pressed == 1; }, 1500);
+                    Sleep(700);
+                    const LONG down = s.down[0], up = s.up[0];
+                    Sleep(700);
+                    ok = ok && s.pressed && s.down[0] == down && s.up[0] == up;  // not let go of in between
+                    std::printf("    %s: held %ld, %ld down, %ld up, %ld real, %ld in the menu\n", when, s.pressed, s.down[0], s.up[0], s.real, s.menuClicks);
+                    return ok;
+                };
+                CHECK(engine.start(Tool::Background));
+                CHECK(held("in the back"));
+                for (int i = 0; i < 2; ++i) {
+                    mc.front();
+                    CHECK(held("in front") && s.real > 0);
+                    other.front();
+                    CHECK(held("in the back"));
+                }
+                mc.front();
+                CHECK(held("in front"));
+                userTap(0x12);  // the inventory
+                CHECK(waitFor([&] { return engine.status(Tool::Background).hint == Hint::GameMenu; }, 1000));
+                Sleep(500);
+                CHECK(s.menu == 1 && s.menuClicks == 0 && !s.pressed && !isKeyDown(mouseKey(MouseLeft)));
+                userTap(0x12);
+                CHECK(waitFor([&] { return s.menu == 0; }, 1000) && held("the inventory was open") && s.menuClicks == 0);
+                other.front();
+                CHECK(held("in the back"));
+                engine.stop(Tool::Background);
+                CHECK(waitFor([&] { return !s.pressed; }, 500) && !isKeyDown(mouseKey(MouseLeft)));
+                // The view turns in front only, and the step takes as long in the back.
+                b.hold = false;
+                b.steps = {{StepType::Move, {}, Direction::Right, 0.5}};
+                b.loop = LoopMode::Count;
+                b.count = 1;
+                apply();
+                for (bool front : {false, true}) {
+                    if (front) mc.front();
+                    Sleep(300);
+                    const LONG turned = s.turned, moves = s.moves;
+                    const DWORD began = GetTickCount();
+                    CHECK(engine.start(Tool::Background));
+                    CHECK(waitFor([&] { return off(Tool::Background); }, 3000));
+                    const DWORD took = GetTickCount() - began;
+                    Sleep(50);
+                    std::printf("    turned by %ld in %lu ms, %s\n", s.turned - turned, took, front ? "in front" : "in the back");
+                    CHECK(s.turned - turned == (front ? 150 : 0) && took >= 450 && (front || s.moves == moves));
+                }
+                b.steps.clear();
+                b.loop = LoopMode::Unlimited;
+            }
+            Sleep(200);
+            DeleteFileW(java.c_str());
+        }
+        b.exe = gameExe;
+        b.hold = false;
+        apply();
+
         std::printf("  a field of 4 x 3 blocks\n");
         auto copy = [&](const wchar_t* text) {
             size_t n = (wcslen(text) + 1) * sizeof(wchar_t);
@@ -666,6 +845,88 @@ int wmain(int argc, wchar_t** argv) {
             CHECK(waitFor([&] { return second.s->down[1] >= 2; }, 2000) && game.s->down[1] == 0);
             TerminateProcess(second.p.hProcess, 0);
             CHECK(waitFor([&] { return off(Tool::Background); }, 1000) && engine.status(Tool::Background).hint == Hint::GameClosed);
+        }
+
+        std::printf("  a game that reads the mouse itself while it is in front\n");
+        {
+            Target fresh26(self, L"MiniFixTestCapture", 900);
+            Shared& s = *fresh26.s;
+            b.window = 0;
+            b.title = "MiniFixTestCapture";
+            b.waitInFront = false;
+            b.field = true;
+            b.columns = 4;
+            b.rows = 3;
+            apply();
+            // In front all the time, then to and fro, then with the menu, the chat or the
+            // inventory open for a while. At last the user leaves the game with that open. Then again to and fro and
+            // with the chat, while the mouse looks visible. And Alt+Tab that leads right back.
+            for (int kind = 0; kind < 10; ++kind) {
+                good = false;
+                for (int tries = 0; tries < 3 && !good; ++tries) {
+                    play();
+                    other.front();
+                    fresh26.clear();
+                    s.arrow = kind == 7 || kind == 8;
+                    fresh26.front();
+                    CHECK(waitFor([&] { return s.captured == 1; }, 1000));
+                    s.x = 0.3;
+                    s.z = 0.7;
+                    s.yaw = 180;
+                    s.playing = 1;
+                    CHECK(engine.start(Tool::Background));
+                    int switches = 0;
+                    if (kind >= 2 && kind != 7 && kind != 9) {
+                        const WORD opens = kind == 2 ? 1 : kind % 2 || kind == 8 ? 0x14 : 0x12;
+                        CHECK(waitFor([&] { return engine.status(Tool::Background).count >= 5; }, 15000));
+                        userTap(opens);
+                        CHECK(waitFor([&] { return s.menu == 1; }, 500));
+                        CHECK(waitFor([&] { return engine.status(Tool::Background).hint == Hint::GameMenu; }, 500));
+                        Sleep(1500);
+                        if (kind < 5 || kind == 8) userTap(kind == 4 ? opens : 1);
+                        else other.front();
+                    }
+                    for (const DWORD until = GetTickCount() + 40000; !off(Tool::Background) && GetTickCount() < until;) {
+                        if ((kind != 1 && kind != 7 && kind != 9) || waitFor([&] { return off(Tool::Background); }, 900)) { Sleep(20); continue; }
+                        if (kind == 9) ++switches, other.front(), fresh26.front();
+                        else if (++switches % 2) other.front();
+                        else fresh26.front();
+                    }
+                    CHECK(off(Tool::Background));
+                    Sleep(150);
+                    LONG cut = 0, sown = 0;
+                    for (int k = 0; k < 12; ++k) cut += s.cut[k] > 0, sown += s.sown[k] > 0;
+                    std::printf("    hint %d, %ld cut, %ld sown, %ld real clicks, %ld missed, %ld in the menu, %ld typed, %d switches\n", static_cast<int>(engine.status(Tool::Background).hint), cut, sown, s.real, s.missed, s.menuClicks, s.typed, switches);
+                    good = engine.status(Tool::Background).hint == Hint::FieldDone && cut == 12 && sown == 12 && s.real > 0 && !s.menuClicks && !s.typed && !s.menu && (kind || !s.missed);
+                    CHECK(other.s->down[0] == 0 && other.s->down[1] == 0);
+                    CHECK(!isKeyDown(mouseKey(MouseLeft)) && !isKeyDown(mouseKey(MouseRight)));
+                }
+                CHECK(good);
+            }
+            std::printf("    teleported and back\n");
+            play();
+            fresh26.clear();
+            fresh26.front();
+            CHECK(waitFor([&] { return s.captured == 1; }, 1000));
+            s.x = 0.3;
+            s.z = 0.7;
+            s.yaw = 180;
+            s.playing = 1;
+            CHECK(engine.start(Tool::Background));
+            CHECK(waitFor([&] { return engine.status(Tool::Background).count >= 5; }, 15000));
+            do s.x = s.x + 60; while (Sleep(60), s.x < 30);  // the player walks at the same time
+            CHECK(waitFor([&] { return engine.status(Tool::Background).hint == Hint::FieldOutside; }, 6000));
+            const LONG clicks = s.down[0] + s.down[1];
+            Sleep(2000);
+            CHECK(s.down[0] + s.down[1] == clicks && !off(Tool::Background));
+            s.x = s.x - 60;
+            CHECK(waitFor([&] { return off(Tool::Background); }, 30000) && engine.status(Tool::Background).hint == Hint::FieldDone);
+            // Another field was worked on before, but this start does not get as far as a field.
+            s.playing = 0;
+            CHECK(engine.start(Tool::Background));
+            CHECK(waitFor([&] { return off(Tool::Background); }, 4000) && engine.status(Tool::Background).hint == Hint::FieldNoPlace);
+            b.title.clear();
+            b.field = false;
         }
         refused = 0;
         b.exe = "not-open.exe";

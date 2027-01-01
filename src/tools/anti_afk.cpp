@@ -4,9 +4,6 @@
 namespace mf {
 namespace {
 
-constexpr double kMoveEveryMs = 10;
-constexpr int kMovePixels = 3;
-
 class AntiAfk final : public StepLoop {
 public:
     using StepLoop::StepLoop;
@@ -24,12 +21,10 @@ private:
                 release(s.key);
                 break;
             case StepType::Move: {
-                int dx = s.dir == Direction::Left ? -kMovePixels : s.dir == Direction::Right ? kMovePixels : 0;
-                int dy = s.dir == Direction::Up ? -kMovePixels : s.dir == Direction::Down ? kMovePixels : 0;
                 double t = now();
                 int n = static_cast<int>(s.seconds * 1000 / kMoveEveryMs + 0.5);
                 for (int i = 0; i < n && !interrupted() && !timeIsUp(); ++i) {
-                    moveMouse(dx, dy);
+                    moveMouse(moveX(s.dir), moveY(s.dir));
                     waitUntil(t += kMoveEveryMs);
                 }
                 break;

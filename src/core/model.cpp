@@ -55,9 +55,12 @@ double AfkConfig::loopSeconds() const {
 }
 
 const Step* BackgroundConfig::firstAction() const {
-    for (const Step& s : steps)
-        if (s.type != StepType::Wait) return &s;
-    return nullptr;
+    const Step* move = nullptr;
+    for (const Step& s : steps) {
+        if (s.type == StepType::Move && !move) move = &s;
+        if (s.type == StepType::Click || s.type == StepType::HoldKey) return &s;
+    }
+    return move;
 }
 
 Profile emptyProfile(std::string name) {
@@ -172,6 +175,8 @@ static Json profileJson(const Profile& p) {
 
     j.set("afk", loopJson(p.afk));
     Json b = loopJson(p.background);
+    b.set("hold", p.background.hold);
+    b.set("holdKey", keyJson(p.background.holdKey));
     b.set("field", p.background.field);
     b.set("work", static_cast<int>(p.background.work));
     b.set("seedSlots", p.background.seedSlots);
@@ -315,8 +320,7 @@ static void readLoop(const Json& a, AfkConfig& c, bool background) {
             s.y = num(x["y"], -1, -1, 1);
             if (s.x < 0 || s.y < 0) continue;  // a click without a place
         }
-        if (background && s.type == StepType::Move) continue;
-        if (background && s.type != StepType::Wait) s.after = num(x["after"], 0, 0, 3600);
+        if (background && (s.type == StepType::Click || s.type == StepType::HoldKey)) s.after = num(x["after"], 0, 0, 3600);
         bool ok = s.type == StepType::HoldKey ? s.key.type == Key::Keyboard : s.type != StepType::Click || s.key.type == Key::Mouse;
         if (ok && c.steps.size() < kMaxSteps) c.steps.push_back(s);
     }
@@ -352,6 +356,9 @@ static Profile readProfile(const Json& j) {
     readLoop(j["afk"], p.afk, false);
     const Json& b = j["background"];
     readLoop(b, p.background, true);
+    p.background.hold = b["hold"].asBool(false);
+    p.background.holdKey = key(b["holdKey"]);
+    if (!p.background.holdKey && !p.background.hold) p.background.holdKey = mouseKey(MouseLeft);
     p.background.field = b["field"].asBool(p.background.steps.empty());
     p.background.work = choice(b["work"], FieldWork::Both, FieldWork::Collect);
     p.background.seedSlots = integer(b["seedSlots"], 4, 1, BackgroundConfig::kMaxSeedSlots);
