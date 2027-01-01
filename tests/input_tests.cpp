@@ -30,6 +30,7 @@ struct Shared {
     LONG playing, menu, menuClicks, chat, typed, cut[12], sown[12];
     double x, z, yaw;
     // As Minecraft since 26.3: in front it holds the mouse and reads only the device.
+    LONG pressed;  // the left button is down for the game
     LONG arrow;  // the mouse looks visible all the time, as over a remote connection
     LONG captures, captured, real, missed;
 };
@@ -130,8 +131,8 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             UINT size = sizeof raw;
             GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER));
             const USHORT f = raw.data.mouse.usButtonFlags;
-            if (f & RI_MOUSE_LEFT_BUTTON_DOWN) ++g_lefts, ++s.down[0], ++s.real;
-            if (f & RI_MOUSE_LEFT_BUTTON_UP) ++s.up[0];
+            if (f & RI_MOUSE_LEFT_BUTTON_DOWN) ++g_lefts, ++s.down[0], ++s.real, s.pressed = 1;
+            if (f & RI_MOUSE_LEFT_BUTTON_UP) ++s.up[0], s.pressed = 0;
             if (f & RI_MOUSE_RIGHT_BUTTON_DOWN) ++g_rights, ++s.down[1], ++s.real;
             if (f & RI_MOUSE_RIGHT_BUTTON_UP) ++s.up[1];
         }
@@ -145,10 +146,11 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             QueryPerformanceCounter(&t);
             if (s.clickTimes < 4096) s.clickTime[s.clickTimes++] = t.QuadPart;
             ++s.down[0];
+            s.pressed = 1;
             s.clickedAt = lp;
             return 0;
         }
-        case WM_LBUTTONUP: ++s.up[0]; return 0;
+        case WM_LBUTTONUP: ++s.up[0]; s.pressed = 0; return 0;
         case WM_RBUTTONDOWN: ++g_rights; ++s.down[1]; return 0;
         case WM_RBUTTONUP: ++s.up[1]; return 0;
         case WM_MBUTTONDOWN: ++s.down[2]; return 0;
@@ -170,6 +172,7 @@ static LRESULT CALLBACK targetProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_KILLFOCUS:  // as Minecraft does
+            s.pressed = 0;
             for (auto& held : g_held) held = false;
             return 0;
         case WM_KEYUP:
@@ -626,12 +629,12 @@ int wmain(int argc, wchar_t** argv) {
                 mc.clear();
                 s.playing = 1;
                 auto held = [&](const char* when) {
-                    bool ok = waitFor([&] { return s.down[0] == s.up[0] + 1; }, 1500);
+                    bool ok = waitFor([&] { return s.pressed == 1; }, 1500);
                     Sleep(700);
-                    const LONG down = s.down[0];
+                    const LONG down = s.down[0], up = s.up[0];
                     Sleep(700);
-                    ok = ok && s.down[0] == down && s.up[0] == down - 1;
-                    std::printf("    %s: %ld down, %ld up, %ld real, %ld in the menu\n", when, s.down[0], s.up[0], s.real, s.menuClicks);
+                    ok = ok && s.pressed && s.down[0] == down && s.up[0] == up;  // not let go of in between
+                    std::printf("    %s: held %ld, %ld down, %ld up, %ld real, %ld in the menu\n", when, s.pressed, s.down[0], s.up[0], s.real, s.menuClicks);
                     return ok;
                 };
                 CHECK(engine.start(Tool::Background));
@@ -647,13 +650,13 @@ int wmain(int argc, wchar_t** argv) {
                 userTap(0x12);  // the inventory
                 CHECK(waitFor([&] { return engine.status(Tool::Background).hint == Hint::GameMenu; }, 1000));
                 Sleep(500);
-                CHECK(s.menu == 1 && s.menuClicks == 0 && !isKeyDown(mouseKey(MouseLeft)));
+                CHECK(s.menu == 1 && s.menuClicks == 0 && !s.pressed && !isKeyDown(mouseKey(MouseLeft)));
                 userTap(0x12);
                 CHECK(waitFor([&] { return s.menu == 0; }, 1000) && held("the inventory was open") && s.menuClicks == 0);
                 other.front();
                 CHECK(held("in the back"));
                 engine.stop(Tool::Background);
-                CHECK(waitFor([&] { return s.up[0] == s.down[0]; }, 500) && !isKeyDown(mouseKey(MouseLeft)));
+                CHECK(waitFor([&] { return !s.pressed; }, 500) && !isKeyDown(mouseKey(MouseLeft)));
             }
             Sleep(200);
             DeleteFileW(java.c_str());
